@@ -5,37 +5,53 @@
       <n-h2 style="margin: 0;">新建手工单</n-h2>
     </n-space>
 
-    <n-form :label-placement="isMobile ? 'top' : 'left'" label-width="110" style="margin-bottom: 16px;">
-      <n-form-item label="手工商家名称">
+    <!-- 头部双列布局：桌面 grid 2-col，移动端单列 -->
+    <div
+      :style="{
+        display: 'grid',
+        gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr',
+        gap: '12px 18px',
+        marginBottom: '16px',
+      }"
+    >
+      <!-- 第一列：手工商家名称 -->
+      <div>
+        <div style="font-size: 12px; color: #6b7280; margin-bottom: 5px; font-weight: 500;">手工商家名称</div>
         <n-select
           v-model:value="supplierName"
           :options="supplierOptions"
           filterable
           tag
           placeholder="选择或输入手工商家名称"
-          :style="{ width: isMobile ? '100%' : '300px' }"
+          style="width: 100%;"
         />
-      </n-form-item>
-      <n-form-item label="备注">
-        <n-input v-model:value="note" type="textarea" :rows="2" :style="{ width: isMobile ? '100%' : '300px' }" />
-      </n-form-item>
-      <n-form-item label="创建时间">
+      </div>
+
+      <!-- 第二列：创建时间 -->
+      <div>
+        <div style="font-size: 12px; color: #6b7280; margin-bottom: 5px; font-weight: 500;">创建时间</div>
         <n-date-picker
           v-model:value="createdAtTs"
           type="date"
           clearable
           placeholder="不填则使用当前时间，填写后不触发同日合并"
-          :style="{ width: isMobile ? '100%' : '360px' }"
+          style="width: 100%;"
         />
-      </n-form-item>
-    </n-form>
+      </div>
+
+      <!-- 第三列（跨两列）：备注 -->
+      <div :style="{ gridColumn: isMobile ? '1' : '1 / -1' }">
+        <div style="font-size: 12px; color: #6b7280; margin-bottom: 5px; font-weight: 500;">备注</div>
+        <n-input v-model:value="note" type="textarea" :rows="2" style="width: 100%;" />
+      </div>
+    </div>
 
     <n-grid :cols="isMobile ? 1 : 2" :x-gap="16" style="margin-bottom: 16px;">
       <!-- 左: 预期产出 -->
       <n-gi>
         <n-card title="预期产出">
           <div v-for="(group, gIdx) in groups" :key="gIdx" style="margin-bottom: 10px;">
-            <n-space align="center">
+            <div :class="isMobile ? 'row-wrap-mobile' : 'row-wrap-desktop'">
               <img
                 v-if="getOutputImage(group)"
                 :src="getOutputImage(group)"
@@ -46,7 +62,7 @@
               <n-select
                 v-model:value="group.output_type"
                 :options="outputTypeOptions"
-                style="width: 75px;"
+                :style="isMobile ? 'width: 75px; flex-shrink: 0;' : 'width: 75px;'"
                 @update:value="() => onOutputTypeChange(group)"
               />
               <n-select
@@ -57,7 +73,7 @@
                 filterable
                 clearable
                 placeholder="选择饰品"
-                style="width: 170px;"
+                :style="isMobile ? 'flex: 1; min-width: 0;' : 'width: 170px;'"
                 @update:value="(val) => onOutputSelect(group, val)"
               />
               <n-select
@@ -68,23 +84,23 @@
                 filterable
                 clearable
                 placeholder="选择组合配件"
-                style="width: 170px;"
+                :style="isMobile ? 'flex: 1; min-width: 0;' : 'width: 170px;'"
                 @update:value="(val) => onOutputSelect(group, val)"
               />
               <n-input-number
                 v-model:value="group.qty"
                 :min="1" :precision="0" :step="1"
                 placeholder="预期数量"
-                style="width: 90px;"
+                :style="isMobile ? 'width: 80px; flex-shrink: 0;' : 'width: 90px;'"
                 @update:value="(val) => onOutputQtyChange(group, val)"
               />
               <n-select
                 v-model:value="group.unit"
                 :options="group.output_type === 'jewelry' ? jewelryUnitOptions : partUnitOptions"
-                style="width: 70px;"
+                style="width: 70px; flex-shrink: 0;"
               />
               <n-button type="error" size="small" @click="groups.splice(gIdx, 1)">删</n-button>
-            </n-space>
+            </div>
           </div>
           <n-button dashed style="width: 100%;" @click="addGroup()">
             + 添加产出行
@@ -119,7 +135,7 @@
           </div>
           <div class="group-body">
             <div v-for="(item, idx) in group.parts" :key="idx" style="margin-bottom: 8px;">
-              <n-space align="center">
+              <div :class="isMobile ? 'row-wrap-mobile' : 'row-wrap-desktop'">
                 <img
                   v-if="getPartImage(item.part_id)"
                   :src="getPartImage(item.part_id)"
@@ -134,19 +150,19 @@
                   filterable
                   clearable
                   placeholder="选择配件"
-                  style="width: 150px;"
+                  :style="isMobile ? 'flex: 1; min-width: 0;' : 'width: 150px;'"
                   @update:value="(val) => onPartSelect(item, val)"
                 />
-                <n-input-number v-model:value="item.qty" :min="0.001" :step="1" placeholder="实际发出" style="width: 80px;" @update:value="() => { item._qty_per_unit = null }" />
+                <n-input-number v-model:value="item.qty" :min="0.001" :step="1" placeholder="实际发出" :style="isMobile ? 'width: 80px; flex-shrink: 0;' : 'width: 80px;'" @update:value="() => { item._qty_per_unit = null }" />
                 <span
                   v-if="getSuggestedQty(item) != null"
                   class="suggested-qty"
                   :title="getSuggestedTooltip(item)"
                 >（建议 <span class="num">{{ getSuggestedQty(item) }}</span>）</span>
-                <n-select v-model:value="item.unit" :options="partUnitOptions" style="width: 70px;" />
-                <n-input-number v-model:value="item.bom_qty" :min="0" :step="1" placeholder="BOM" style="width: 80px;" @update:value="() => { item._qty_per_unit = null }" />
+                <n-select v-model:value="item.unit" :options="partUnitOptions" style="width: 70px; flex-shrink: 0;" />
+                <n-input-number v-model:value="item.bom_qty" :min="0" :step="1" placeholder="BOM" :style="isMobile ? 'width: 80px; flex-shrink: 0;' : 'width: 80px;'" @update:value="() => { item._qty_per_unit = null }" />
                 <n-button type="error" size="small" @click="group.parts.splice(idx, 1)">删</n-button>
-              </n-space>
+              </div>
             </div>
             <n-button dashed size="small" style="width: 100%;" @click="group.parts.push({ part_id: null, qty: 1, unit: '个', bom_qty: null, _qty_per_unit: null, note: '' })">
               + 添加配件行
@@ -156,9 +172,45 @@
       </n-gi>
     </n-grid>
 
-    <n-space justify="end">
-      <n-button type="primary" :loading="submitting" @click="submit">提交</n-button>
-    </n-space>
+    <!-- 底部常驻操作栏 -->
+    <div
+      :style="{
+        position: 'sticky',
+        bottom: 0,
+        marginTop: '14px',
+        background: '#fff',
+        borderTop: '1px solid #e5e7eb',
+        padding: isMobile ? '10px 14px calc(10px + env(safe-area-inset-bottom, 0px))' : '12px 18px',
+        boxShadow: '0 -6px 16px rgba(0,0,0,.04)',
+        zIndex: 10,
+      }"
+    >
+      <!-- Mobile layout: full-width submit -->
+      <template v-if="isMobile">
+        <n-button
+          type="primary"
+          :loading="submitting"
+          style="width: 100%; height: 46px; font-size: 15.5px; font-weight: 600; border-radius: 10px; box-shadow: 0 4px 12px rgba(99,102,241,.3);"
+          @click="submit"
+        >
+          提交 →
+        </n-button>
+      </template>
+
+      <!-- Desktop layout: right-aligned submit -->
+      <template v-else>
+        <div style="display: flex; align-items: center; justify-content: flex-end;">
+          <n-button
+            type="primary"
+            :loading="submitting"
+            style="height: 42px; padding: 0 30px; font-size: 15px; font-weight: 600; border-radius: 8px; box-shadow: 0 4px 12px rgba(99,102,241,.28);"
+            @click="submit"
+          >
+            提交 →
+          </n-button>
+        </div>
+      </template>
+    </div>
 
     <!-- Image preview -->
     <div v-if="previewSrc" class="overlay" @click="previewSrc = null">
@@ -171,7 +223,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
-import { NSpace, NButton, NSelect, NInput, NInputNumber, NForm, NFormItem, NCard, NH2, NGrid, NGi, NDatePicker, NTag } from 'naive-ui'
+import { NSpace, NButton, NSelect, NInput, NInputNumber, NCard, NH2, NGrid, NGi, NDatePicker, NTag } from 'naive-ui'
 import { listParts, getPartBom } from '@/api/parts'
 import { listJewelries } from '@/api/jewelries'
 import { getBom } from '@/api/bom'
@@ -576,5 +628,21 @@ onMounted(async () => {
 .suggested-qty .num {
   font-weight: 700;
   font-size: 14px;
+}
+
+/* Desktop row: non-wrapping flex */
+.row-wrap-desktop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+/* Mobile row: wrapping flex so inputs don't overflow */
+.row-wrap-mobile {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 </style>
