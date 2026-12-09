@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>手工单详情 · 合并相同配件 Demo</title>
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <aside class="sidebar" aria-label="页面位置示意">
+    <strong>ALLENOP</strong>
+    <small>生产管理</small>
+    <span>电镀管理</span>
+    <span class="current">手工管理</span>
+    <span>采购管理</span>
+  </aside>
+  <main>
+    <div class="demo-bar"><div><span class="tag green">交互 Demo</span><span>示例数据，不连接业务系统</span></div><button type="button" class="text-button" id="reset">重置示例</button></div>
+    <p class="breadcrumb">生产管理 / 手工管理 / 手工单详情</p>
+    <header class="order-header">
+      <div class="order-title"><h1>手工单 HC-DEMO-0248</h1><span class="tag amber">待发出</span></div>
+      <p>手工商家：阿芳手工工作室</p>
+    </header>
+    <dl class="stats" aria-label="单据概览">
+      <div><dt>单据状态</dt><dd>待发出</dd></div>
+      <div><dt>发出配件明细</dt><dd><span id="stat-rows"></span><small> 行</small></dd></div>
+      <div><dt>可合并配件</dt><dd><span id="stat-groups"></span><small> 组</small></dd></div>
+    </dl>
+    <section class="materials" id="materials" aria-labelledby="materials-title">
+      <header class="section-head">
+        <div class="section-title"><h2 id="materials-title" tabindex="-1">发出配件</h2><span class="tag" id="row-count"></span></div>
+        <div class="section-actions"><button type="button" class="button accent" id="open-all">合并相同配件 <span class="button-count" id="button-count"></span></button><span class="button ghost" title="现有入口，仅示意">＋ 添加配件</span></div>
+      </header>
+      <div id="success" class="notice success" role="status" hidden></div>
+      <div id="summary" class="notice"><div><strong id="summary-title"></strong><p>按配件编号和单位合并数量，不换算单位；已配货、称重或关联订单的明细保留原行。</p></div></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">配件</th><th scope="col">颜色</th><th scope="col" class="numeric">发出数量</th><th scope="col">单位</th><th scope="col">合并状态 / 操作</th></tr></thead>
+          <tbody id="part-rows"></tbody>
+        </table>
+      </div>
+      <p class="footnote">此 Demo 只演示待发出单内整理明细。合并不等于发出，不会扣减库存。</p>
+    </section>
+  </main>
+
+  <dialog id="merge-dialog" aria-labelledby="dialog-title" aria-describedby="dialog-description">
+    <div class="dialog-layout">
+      <header class="dialog-head"><div><h2 id="dialog-title">合并相同配件</h2><p id="dialog-description">核对原明细和合并数量，确认后才会更新当前手工单。</p></div><button type="button" id="close" class="icon-button" aria-label="关闭弹窗">×</button></header>
+      <div class="dialog-body">
+        <div class="dialog-order"><span class="tag amber">待发出</span><strong>HC-DEMO-0248</strong><span class="muted">发出配件</span></div>
+        <div id="preview-rows" class="preview-rows"></div>
+        <div id="protected-note" class="notice compact" hidden></div>
+        <p class="footnote">每组保留第一行并更新数量，其余重复行移除。不会改变单据状态或库存。</p>
+      </div>
+      <footer class="dialog-footer"><div id="preview-count" class="preview-count" role="status"></div><div class="footer-actions"><button type="button" id="cancel" class="button" autofocus>取消</button><button type="button" id="apply" class="button primary">确认合并</button></div></footer>
+    </div>
+  </dialog>
+</body>
+</html>

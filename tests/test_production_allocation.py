@@ -3,19 +3,21 @@ from decimal import Decimal
 
 import pytest
 
+from models.bom import Bom
 from models.handcraft_order import HandcraftOrder, HandcraftJewelryItem, HandcraftPartItem
 from models.inventory_log import InventoryLog
 from models.jewelry import Jewelry
 from models.order import Order, OrderItem, OrderItemLink, OrderTodoItem, OrderTodoBatch, OrderTodoBatchJewelry
 from models.part import Part
 from models.plating_order import PlatingOrder, PlatingOrderItem
-from models.production_allocation import ProductionAllocation
+from models.production_allocation import ProductionAllocation, ProductionLinkConversion
 from models.production_loss import ProductionLoss
 from services.production_allocation import order_production, production_uses, replace_order_source
 from services.order import update_order_item, delete_order_item, delete_order, update_order_status
 from services.plating import update_plating_item, delete_plating_item, delete_plating_order
 from services.handcraft import update_handcraft_jewelry, delete_handcraft_jewelry, delete_handcraft_order
 from services.order_todo import create_link, batch_link, create_batch
+from services.production_loss import confirm_plating_loss
 
 
 @pytest.fixture
@@ -50,6 +52,76 @@ def save(db, f, quantities, order="OR-1", kind="plating", source=None, revision=
                                 [{"order_item_id": line.id, "quantity": qty} for line, qty in quantities])
 
 
+def test_plating_receipt_check_stays_pending_until_loss_closes_the_source(client, db, fixture):
+    item = fixture["plating"]
+    item.qty = 30
+    db.flush()
+    save(db, fixture, [(fixture["lines"][0], 30)])
+    assert view(db, fixture)["receipt_check"]["pending_receipt"] is None  # not dispatched
+    parent = db.get(PlatingOrder, "EP-1")
+    parent.status = "processing"
+    item.received_qty = 25
+    db.flush()
+    confirm_plating_loss(db, parent.id, item.id, 2)
+    assert view(db, fixture)["receipt_check"] == {
+        "pending_receipt": 3, "production_shortfall": None, "customer_shortfall": None, "customer_order_count": 1,
+    }
+    confirm_plating_loss(db, parent.id, item.id, 3)
+    assert parent.status == "completed"
+    assert item.received_qty == 30  # physical 25 + confirmed losses 5
+    log_before = [(row.id, row.change_qty) for row in db.query(InventoryLog).order_by(InventoryLog.id)]
+    data = client.get("/api/orders/OR-1/production").json()
+    settled = next(row for row in data["sources"] if row["source_type"] == "plating")
+    assert settled["product_id"] == "gold" and settled["received"] == 25 and settled["loss"] == 5
+    assert settled["receipt_check"] == {
+        "pending_receipt": None, "production_shortfall": 5, "customer_shortfall": 5, "customer_order_count": 1,
+    }
+    assert [(r.order_item_id, r.quantity) for r in db.query(ProductionAllocation)] == [(fixture["lines"][0].id, 30)]
+    assert [(row.id, row.change_qty) for row in db.query(InventoryLog).order_by(InventoryLog.id)] == log_before
+
+
+@pytest.mark.parametrize("other_share, actual, expected_customer_gap", [(40, 85, 15), (20, 90, 0), (20, 105, 0)])
+def test_receipt_check_compares_total_customer_shares_without_splitting_receipts(
+        db, fixture, other_share, actual, expected_customer_gap):
+    item = fixture["plating"]
+    item.qty = 100
+    db.flush()
+    a, _, b, _ = fixture["lines"]
+    save(db, fixture, [(a, 60)])
+    save(db, fixture, [(b, other_share)], order="OR-2")
+    db.get(PlatingOrder, "EP-1").status = "completed"
+    item.received_qty = actual
+    db.flush()
+    for order_id in ("OR-1", "OR-2"):
+        settled = next(s for s in order_production(db, order_id)["sources"] if s["source_type"] == "plating")
+        assert settled["receipt_check"] == {
+            "pending_receipt": None, "production_shortfall": max(100 - actual, 0),
+            "customer_shortfall": expected_customer_gap, "customer_order_count": 2,
+        }
+        assert {r["order_id"]: r["quantity"] for r in settled["allocations"]} == {"OR-1": 60, "OR-2": other_share}
+
+
+def test_receipt_check_does_not_infer_legacy_gaps_or_treat_archive_as_completed(db, fixture):
+    from datetime import datetime
+
+    item = fixture["output_part"]
+    item.customer_name = "历史客户"
+    item.received_qty = 25
+    parent = db.get(HandcraftOrder, "HC-1")
+    parent.status = "processing"
+    parent.archived_at = datetime(2026, 11, 24)
+    db.flush()
+    def check():
+        return next(row["receipt_check"] for row in production_uses(db, "handcraft", "HC-1")
+                    if row["source_item_id"] == item.id)
+    assert check() == {"pending_receipt": None, "production_shortfall": None, "customer_shortfall": None,
+                       "customer_order_count": 0}
+    parent.status = "completed"
+    db.flush()
+    assert check() == {"pending_receipt": None, "production_shortfall": 15, "customer_shortfall": None,
+                       "customer_order_count": 0}
+
+
 def test_exact_lines_and_other_customer_protected(db, fixture):
     a, a2, b, _ = fixture["lines"]
     save(db, fixture, [(b, 60)], order="OR-2")
@@ -76,6 +148,156 @@ def test_target_matching_not_input_and_no_upstream_implicit_link(db, fixture):
     with pytest.raises(ValueError, match="不匹配"):
         save(db, fixture, [(fixture["lines"][3], 10)])
     assert db.query(ProductionAllocation).count() == 0
+
+
+def test_handcraft_same_name_different_id_cannot_match(client, db, fixture):
+    db.get(Part, "raw").name = db.get(Part, "gold").name
+    wrong = OrderItem(order_id="OR-2", part_id="raw", quantity=40, unit_price=1)
+    db.add(wrong)
+    db.flush()
+    item = fixture["output_part"]
+    with pytest.raises(ValueError, match="不包含产出 gold"):
+        only_raw_order = Order(id="OR-Y", customer_name="仅 Y")
+        db.add(only_raw_order)
+        db.flush()
+        db.add(OrderItem(order_id=only_raw_order.id, part_id="raw", quantity=40, unit_price=1))
+        db.flush()
+        create_link(db, {"order_id": only_raw_order.id, "handcraft_jewelry_item_id": item.id})
+    target = next(s for s in production_uses(db, "handcraft", "HC-1") if s["source_item_id"] == item.id)
+    body = {"source_type": "handcraft", "source_item_id": item.id, "revision": target["revision"],
+            "allocations": [{"order_item_id": wrong.id, "quantity": 10}]}
+    assert client.post("/api/orders/OR-2/production/batch", json={"sources": [body]}).status_code == 400
+    body["allocations"][0]["order_item_id"] = fixture["lines"][2].id
+    assert client.post("/api/orders/OR-2/production/batch", json={"sources": [body]}).status_code == 200
+    assert db.query(OrderItemLink).count() == 0
+
+
+def test_plating_batch_prefers_receive_id_and_keeps_each_customers_share(client, db, fixture):
+    raw_line = OrderItem(order_id="OR-1", part_id="raw", quantity=50, unit_price=1)
+    fallback = PlatingOrderItem(plating_order_id="EP-1", part_id="raw", qty=10)
+    db.add_all([raw_line, fallback])
+    db.flush()
+
+    def body(item, line, qty):
+        source = next(s for s in production_uses(db, "plating", "EP-1") if s["source_item_id"] == item.id)
+        return {"source_type": "plating", "source_item_id": item.id, "revision": source["revision"],
+                "allocations": [{"order_item_id": line.id, "quantity": qty}]}
+
+    gold = fixture["plating"]
+    a, _, b, _ = fixture["lines"]
+    path = "/api/orders/{}/production/batch"
+    assert client.post(path.format("OR-1"), json={"sources": [body(gold, raw_line, 10)]}).status_code == 400
+    assert client.post(path.format("OR-1"), json={"sources": [body(gold, a, 70), body(fallback, raw_line, 10)]}).status_code == 200
+    assert client.post(path.format("OR-2"), json={"sources": [body(gold, b, 50)]}).status_code == 200
+    assert client.post(path.format("OR-1"), json={"sources": [body(gold, a, 50)]}).status_code == 200
+    source = view(db, fixture)
+    assert {row["order_id"]: row["quantity"] for row in source["allocations"]} == {"OR-1": 50, "OR-2": 50}
+    assert source["public_unallocated"] == 50
+    assert gold.received_qty == 0 and db.query(InventoryLog).count() == 0
+
+
+@pytest.mark.parametrize("kind", ["plating", "handcraft"])
+def test_manual_conversion_is_atomic_and_preserves_trace(client, db, fixture, kind):
+    item = fixture["plating" if kind == "plating" else "jewelry"]
+    line = fixture["lines"][0 if kind == "plating" else 3]
+    if kind == "plating":
+        todo = OrderTodoItem(order_id="OR-1", part_id="gold", required_qty=100)
+        db.add(todo)
+        db.flush()
+        link = create_link(db, {"order_todo_item_id": todo.id, "plating_order_item_id": item.id})
+    else:
+        link = create_link(db, {"order_id": "OR-1", "handcraft_jewelry_item_id": item.id})
+    link_id, todo_id = link.id, link.order_todo_item_id
+    source = view(db, fixture, kind)
+    assert source["legacy_order_links"][0]["can_convert"]
+    assert source["public_unallocated"] is None and source["allocations"] == []
+    path = f"/api/orders/OR-1/production/legacy/{link_id}"
+    body = {"source_type": kind, "source_item_id": item.id, "revision": source["revision"],
+            "allocations": [{"order_item_id": line.id, "quantity": 0}]}
+    for qty in (0, 101):
+        body["allocations"][0]["quantity"] = qty
+        assert client.put(path, json=body).status_code == 400
+        assert db.get(OrderItemLink, link_id) is not None
+        assert db.get(ProductionLinkConversion, link_id) is None
+        assert db.query(ProductionAllocation).count() == 0
+    body["allocations"][0]["quantity"] = 17
+    response = client.put(path, json=body)
+    assert response.status_code == 200, response.text
+    source = view(db, fixture, kind)
+    assert source["legacy_order_links"] == [] and source["public_unallocated"] == item.qty - 17
+    assert source["legacy_conversions"][0]["order_id"] == "OR-1"
+    audit = db.get(ProductionLinkConversion, link_id)
+    assert db.get(OrderItemLink, link_id) is None and audit.order_todo_item_id == todo_id
+    assert audit.confirmed_allocations == [{"order_item_id": line.id, "material_part_id": None, "quantity": "17"}]
+    assert audit.converted_by == "test-admin" and item.received_qty == 0 and db.query(InventoryLog).count() == 0
+    body["revision"] = source["revision"]
+    body["allocations"][0]["quantity"] = 0
+    assert client.post("/api/orders/OR-1/production/batch", json={"sources": [body]}).status_code == 200
+    assert view(db, fixture, kind)["legacy_conversions"][0]["link_id"] == link_id
+
+
+def test_plating_legacy_todo_can_convert_to_current_bom_demand(client, db, fixture):
+    item = fixture["plating"]
+    line = fixture["lines"][3]
+    db.add_all([Bom(id="BOM-conversion", jewelry_id=line.jewelry_id, part_id="gold", qty_per_unit=Decimal("0.5")),
+                OrderTodoItem(order_id=line.order_id, part_id="gold", required_qty=25)])
+    # No direct gold purchase on this order: the target only occurs in the BOM.
+    db.delete(fixture["lines"][0])
+    db.delete(fixture["lines"][1])
+    db.flush()
+    todo = db.query(OrderTodoItem).filter_by(order_id=line.order_id).one()
+    link = create_link(db, {"order_todo_item_id": todo.id, "plating_order_item_id": item.id})
+    preview = order_production(db, line.order_id)
+    source = next(s for s in preview["sources"] if s["source_type"] == "plating")
+    assert source["legacy_order_links"][0]["can_convert"]
+    demand = preview["materials"][0]
+    assert demand["legacy_claim"]
+    response = client.put(f"/api/orders/{line.order_id}/production/legacy/{link.id}", json={
+        "source_type": "plating", "source_item_id": item.id, "revision": source["revision"],
+        "allocations": [{"order_item_id": line.id, "material_part_id": "gold", "quantity": "12.5",
+                         "demand_revision": demand["demand_revision"]}],
+    })
+    assert response.status_code == 200, response.text
+    result = view(db, fixture)
+    assert result["allocations"][0]["material_part_id"] == "gold"
+    assert result["public_unallocated"] == Decimal("137.5")
+
+
+@pytest.mark.parametrize("reason", ["completed", "archived", "received", "wrong_order", "module_permission"])
+def test_ineligible_old_link_stays_readonly(client, db, fixture, reason):
+    from api.deps import get_current_user
+    from main import app
+    from types import SimpleNamespace
+
+    item = fixture["jewelry"]
+    parent = db.get(HandcraftOrder, item.handcraft_order_id)
+    order_id = "OR-2" if reason == "wrong_order" else "OR-1"
+    link = OrderItemLink(order_id=order_id, handcraft_jewelry_item_id=item.id)
+    db.add(link)
+    if reason == "completed":
+        parent.status = "completed"
+    elif reason == "archived":
+        parent.archived_at = parent.created_at
+    elif reason == "received":
+        item.status = "已收回"
+    if reason != "module_permission":
+        db.flush()
+        assert not view(db, fixture, "handcraft")["legacy_order_links"][0]["can_convert"]
+    db.flush()
+    body = {"source_type": "handcraft", "source_item_id": item.id, "revision": view(db, fixture, "handcraft")["revision"],
+            "allocations": [{"order_item_id": fixture["lines"][3].id, "quantity": 17}]}
+    path = f"/api/orders/{order_id}/production/legacy/{link.id}"
+    if reason == "module_permission":
+        previous = app.dependency_overrides[get_current_user]
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(is_admin=False, permissions=["orders", "plating"])
+        try:
+            assert client.put(path, json=body).status_code == 403
+            assert client.post("/api/orders/OR-1/production/batch", json={"sources": [body]}).status_code == 403
+        finally:
+            app.dependency_overrides[get_current_user] = previous
+    else:
+        assert client.put(path, json=body).status_code == 400
+    assert db.get(OrderItemLink, link.id) is not None and db.query(ProductionLinkConversion).count() == 0
 
 
 @pytest.mark.parametrize("qty", [-1, "NaN", "Infinity", "0.00001", "1.5", "10000000000"])

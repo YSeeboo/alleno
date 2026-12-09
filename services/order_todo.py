@@ -209,7 +209,7 @@ def create_link(db: Session, data: dict) -> OrderItemLink:
         if order is None:
             raise ValueError(f"Order not found: {data['order_id']}")
 
-        # 校验饰品项的 jewelry_id 在订单中存在
+        # 旧接口也必须比较真实产出；不能用两个空 jewelry_id 判断配件相同。
         if data.get("handcraft_jewelry_item_id"):
             hji = db.get(HandcraftJewelryItem, data["handcraft_jewelry_item_id"])
             if hji is None:
@@ -220,12 +220,11 @@ def create_link(db: Session, data: dict) -> OrderItemLink:
             # so a manual row can't get retro-linked to an order.
             if hji.customer_name is not None:
                 raise ValueError("该手工饰品项已设置手填客户名，请先清除后再关联订单")
-            order_jewelry_ids = {
-                oi.jewelry_id
-                for oi in db.query(OrderItem).filter(OrderItem.order_id == data["order_id"]).all()
-            }
-            if hji.jewelry_id not in order_jewelry_ids:
-                raise ValueError(f"该订单不包含饰品 {hji.jewelry_id}，无法关联")
+            product_filter = (OrderItem.jewelry_id == hji.jewelry_id if hji.jewelry_id
+                              else OrderItem.part_id == hji.part_id)
+            if not (hji.jewelry_id or hji.part_id) or not db.query(OrderItem.id).filter(
+                    OrderItem.order_id == order.id, product_filter).first():
+                raise ValueError(f"该订单不包含产出 {hji.jewelry_id or hji.part_id}，无法关联")
 
     # 校验配件项的 part_id 与 todo 行的 part_id 一致
     if todo is not None:

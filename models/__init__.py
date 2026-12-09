@@ -24,15 +24,20 @@ from .jewelry_structure import JewelryStructure, JewelryStructureScheme, Jewelry
 from .id_counter import IdCounter
 from .production_loss import ProductionLoss
 from .restock_request import RestockRequest
-from .production_allocation import ProductionAllocation
+from .production_allocation import ProductionAllocation, ProductionLinkConversion
 from .material_production import OrderMaterialDemand, MaterialProductionAllocation
+from .order_dedicated_material import OrderDedicatedMaterial
+from .order_sample_source import OrderSampleSource
 from .production_creation import ProductionCreation
 from .order_fulfillment import OrderFulfillment, StockReservation, CustomerShipment, CustomerShipmentItem
 
 __all__ = [
     "OrderMaterialDemand",
+    "OrderDedicatedMaterial",
+    "OrderSampleSource",
     "MaterialProductionAllocation",
     "ProductionAllocation",
+    "ProductionLinkConversion",
     "ProductionCreation",
     "PlatingReconciliation",
     "Part",

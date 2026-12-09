@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' data:; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <title>产出总览 · 手工管理 Demo · ALLENOP</title>
+  <link rel="icon" href="../../favicon-white.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#overview">跳到产出总览</a>
+  <aside class="sidebar" aria-label="应用位置示意">
+    <div class="brand"><span class="brand-mark">a.</span> ALLENOP</div>
+    <div class="workspace"><span class="workspace-icon">A</span><div>Allen 工作台<small>业务管理系统</small></div></div>
+    <p class="nav-label">工作空间</p>
+    <div class="nav-item">▦ <span>工作概览</span></div>
+    <div class="nav-item">▤ <span>订单管理</span></div>
+    <div class="nav-item">◇ <span>商品管理</span></div>
+    <p class="nav-label">生产管理</p>
+    <div class="nav-item">▧ <span>电镀管理</span></div>
+    <div class="nav-item active">♧ <span>手工管理</span><span class="nav-dot"></span></div>
+    <div class="nav-item">▱ <span>采购管理</span></div>
+    <div class="sidebar-foot"><span class="avatar">A</span><div>设计预览<small>导航仅示意，不跳转业务页</small></div></div>
+  </aside>
+  <main>
+    <div class="demo-bar"><span><i></i>交互 Demo <b>仅使用虚构数据，不连接业务接口</b></span><span class="demo-clock">演示时点 2026.11.22</span></div>
+    <header class="page-head"><div class="breadcrumb">生产管理 <span>/</span> 手工管理</div><h1>手工管理</h1><p>汇总、发出与回收，在同一个入口切换。</p></header>
+    <nav class="tabs" aria-label="手工管理页签位置示意"><span>手工汇总</span><span class="selected" aria-current="page">产出总览 <small>新</small></span><span>发出单</span><span>回收单</span></nav>
+    <section id="overview" tabindex="-1">
+      <header class="overview-head"><div><div class="eyebrow">OUTPUT OVERVIEW</div><h2>产出总览</h2><p>交给谁做了什么，收回多少，还差多少。</p></div><button id="rules-open" class="button subtle">ⓘ 统计口径</button></header>
+      <div class="try-bar"><span>试试看</span><button data-scene="merchant">阿芳的全部产出 <span>↗</span></button><button data-scene="products">跨商家查两款产出 <span>↗</span></button><button data-scene="lastMonth">上月发出，跨月回收 <span>↗</span></button></div>
+      <section class="filter-panel" aria-label="产出查询条件">
+        <div class="filter-main">
+          <div class="field"><span class="field-label" id="merchants-label">手工商家 <small>可多选</small></span><details class="multi-select" id="merchants-select"><summary aria-labelledby="merchants-label merchants-value"><span id="merchants-value">全部商家</span><span class="chevron">⌄</span></summary><div class="select-popover"><input type="search" id="merchants-search" placeholder="搜索商家名称" aria-label="搜索商家"><div class="options" id="merchants-options"></div><button class="clear-select" data-clear="merchants">清空商家选择</button></div></details></div>
+          <div class="field"><span class="field-label" id="products-label">产出商品 <small>可多选</small></span><details class="multi-select" id="products-select"><summary aria-labelledby="products-label products-value"><span id="products-value">全部饰品 / 组合配件</span><span class="chevron">⌄</span></summary><div class="select-popover"><input type="search" id="products-search" placeholder="搜索名称 / 商品编号" aria-label="搜索产出"><div class="options" id="products-options"></div><button class="clear-select" data-clear="products">清空产出选择</button></div></details></div>
+          <label class="field"><span class="field-label">回收进度</span><select id="progress"><option value="all">全部进度</option><option value="unreceived">尚未收回（实收为 0）</option><option value="partial">部分收回</option><option value="settled">已结清</option></select></label>
+          <label class="field"><span class="field-label">单据范围</span><select id="archive"><option value="normal">正常单据</option><option value="archived">历史归档</option><option value="all">全部（含归档）</option></select></label>
+        </div>
+        <div class="date-filter"><span class="field-label">发出日期</span><div class="date-presets" role="group" aria-label="发出日期快捷范围"><button data-preset="all" aria-pressed="true">全部时间</button><button data-preset="week" aria-pressed="false">本周</button><button data-preset="month" aria-pressed="false">本月</button><button data-preset="lastMonth" aria-pressed="false">上月</button><button data-preset="custom" aria-pressed="false">自定义</button></div><span id="date-caption"></span><button id="reset" class="text-button">重置筛选</button></div>
+        <div id="custom-dates" hidden><div class="custom-range"><input type="date" id="start" aria-label="开始发出日期"><span>至</span><input type="date" id="end" aria-label="结束发出日期"></div></div>
+        <div id="date-error" role="alert" hidden></div>
+        <div class="selected-filters" id="selected-filters" hidden></div>
+      </section>
+      <div class="scope-note"><span>ⓘ</span><p>按发出日期选取制作任务，<strong>累计实收包含这些任务截至当前的全部回收</strong>，不受回收月份限制。</p></div>
+      <div class="reference-note" id="reference-note" hidden>⚠ 当前结果包含历史日期参考：标注「单据日期参考」的来源不代表准确的实际发出日。正式接入前需核实，Demo 不回填历史记录。</div>
+      <section class="metrics" id="metrics" aria-label="当前筛选数量汇总"></section>
+      <section class="results" aria-label="产出查询结果">
+        <header class="results-head"><div><h3>产出明细 <span id="result-count"></span></h3><p id="result-caption" role="status" aria-live="polite"></p></div><div class="view-toggle" role="group" aria-label="结果视角"><button data-view="merchant" aria-pressed="true">按商家看</button><button data-view="product" aria-pressed="false">按产出看</button></div></header>
+        <div class="results-tools"><span>同款按商家、单位汇总 · 展开追溯独立来源</span><button id="expand-all" class="text-button">展开全部来源</button></div>
+        <div id="result-groups"></div>
+      </section>
+      <footer class="page-foot"><span><i></i>只读查询设计 · 待发出草稿不纳入</span><span>数量按单位分别统计，不做单位换算。</span></footer>
+    </section>
+  </main>
+  <dialog id="rules" aria-labelledby="rules-title"><header><div><div class="eyebrow">HOW WE COUNT</div><h2 id="rules-title">统计口径</h2></div><button class="close-button" data-close="rules" aria-label="关闭统计口径">×</button></header><div class="dialog-body"><h3>看发出任务的当前进度</h3><p>日期只限制制作任务的发出范围。任务在其他月份的回收，仍全部计入累计实收。待发出草稿不纳入。</p><dl><dt>已发出制作</dt><dd>已发出任务的预期产出数量，不是发出的材料数量。</dd><dt>累计实收</dt><dd>该来源的所有真实回收批次数量之和。</dd><dt>已确认损耗</dt><dd>已明确登记的损耗；未收回差额不会自动计入损耗。</dd><dt>尚未收回</dt><dd>逐来源计算 max(预期产出 − 实收 − 损耗, 0)，再按相同单位汇总。</dd></dl><h3>筛选与汇总</h3><p>商家、产出都可不选，表示全部；同类多选取并集，商家与产出之间取交集。回收进度先筛选来源任务，再汇总结果。</p><p>「尚未收回」指实收为 0 且仍有余量；「部分收回」指已有实收但仍有余量；「已结清」指实收加损耗已覆盖预期数量，不代表全部实收。</p><p>同款只合并展示，不合并原始来源；同款不同单位仍分行。不同单位的数量和百分比均不合计。</p><h3>发出日期的历史边界</h3><p>样例中的新记录使用虚构的实际发出日。归档样例明确标注「单据日期参考」，不能视为准确发出时间。正式开发前须核实可靠的实际发出记录，不能猜测回填。</p><p class="dialog-note">本 Demo 的“今天”固定为 2026-11-22，方便重复体验本周、本月、上月。无业务接口、无数据写入、无本地持久化。</p></div></dialog>
+  <dialog id="source-dialog" aria-labelledby="source-title"></dialog>
+  <noscript>请启用 JavaScript 查看交互 Demo。本页面仅使用虚构数据。</noscript>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>饰品详情 · 复制 BOM 用料 Demo</title>
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <aside class="sidebar" aria-label="页面示意">
+    <strong>ALLENOP</strong>
+    <span>商品管理</span>
+    <div class="nav-current">饰品管理</div>
+    <div>配件管理</div>
+  </aside>
+  <main>
+    <div class="demo-bar"><span><b>交互 Demo</b> <span>示例数据，不连接业务系统</span></span><button id="reset" class="text-button" type="button">重置示例</button></div>
+    <div class="breadcrumb">商品 / 饰品管理 / 饰品详情</div>
+    <header class="page-head">
+      <div><div class="title-line"><h1>晨露珍珠项链 · 短款</h1><span class="pill green">启用中</span></div><p class="code">SP-NK-00318 <span class="muted">· 饰品详情</span></p></div>
+    </header>
+
+    <section class="overview" aria-label="基本信息">
+      <img src="../assets/pearl-necklace.svg" alt="珍珠项链示意图">
+      <div class="product-info">
+        <h2>基本信息</h2>
+        <dl><div><dt>饰品类目</dt><dd>项链</dd></div><div><dt>计量单位</dt><dd>条</dd></div><div><dt>颜色</dt><dd>浅金色</dd></div></dl>
+        <p>当前饰品独立维护 BOM。复制用料不会让两款饰品后续同步，也不会改动库存。</p>
+      </div>
+    </section>
+
+    <section class="bom-section" id="bom" aria-labelledby="bom-title">
+      <div class="section-head">
+        <div class="title-line"><h2 id="bom-title">BOM 用料明细</h2><span class="pill" id="bom-count">2 项</span></div>
+        <div class="section-actions">
+          <label class="search"><span aria-hidden="true">⌕</span><input type="search" id="bom-search" placeholder="搜索配件名称 / 编号" aria-label="搜索当前 BOM 配件"></label>
+          <button class="button" type="button" id="open-copy"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/></svg>从其他饰品复制用料</button>
+          <span class="button soft" title="现有入口，仅示意">＋ 添加配件</span>
+        </div>
+      </div>
+      <div class="table-wrap" role="region" aria-label="当前 BOM 用料表" tabindex="0">
+        <table><thead><tr><th scope="col">配件</th><th scope="col">颜色</th><th scope="col">每条用量</th><th scope="col">配件单位</th></tr></thead><tbody id="target-rows"></tbody></table>
+      </div>
+      <p class="section-note">用量以每 1 条饰品为基准。复制只带入选中的配件和用量，不复制售价、手工费或库存。</p>
+      <p id="page-status" class="page-status" role="status" hidden></p>
+    </section>
+  </main>
+
+  <dialog id="copy-dialog" aria-labelledby="copy-title" aria-describedby="copy-description">
+    <div class="dialog-layout">
+      <header class="dialog-header">
+        <div><h2 id="copy-title">从其他饰品复制用料</h2><p id="copy-description">选择来源饰品，核对要带入的配件与用量，再添加到当前 BOM。</p></div>
+        <button type="button" id="close-copy" class="icon-button" aria-label="关闭弹窗">×</button>
+      </header>
+      <div class="dialog-body">
+        <div class="target-strip"><span class="pill green">复制到</span><div><strong>晨露珍珠项链 · 短款</strong><small class="code">SP-NK-00318 · 每 1 条</small></div><span class="target-count muted" id="target-count"></span></div>
+        <div class="panels">
+          <section class="source-panel" aria-labelledby="source-heading">
+            <div class="panel-title"><h3 id="source-heading">选择来源饰品</h3><span class="muted" id="source-count"></span></div>
+            <label class="search"><span aria-hidden="true">⌕</span><input type="search" id="source-search" placeholder="搜索饰品名称 / 编号" aria-label="搜索来源饰品" autofocus></label>
+            <div class="source-list" id="source-list" role="group" aria-label="来源饰品"></div>
+          </section>
+          <section class="preview-panel" aria-labelledby="preview-heading">
+            <div class="panel-title"><h3 id="preview-heading">核对待添加用料</h3><span class="muted" id="source-basis"></span></div>
+            <div class="policy-note"><strong>已有配件不会覆盖</strong><span>按配件编号判断重复，保留当前 BOM 的原用量。</span></div>
+            <div class="unit-note" id="unit-note" hidden><p id="unit-message"></p><label><input id="ack-unit" type="checkbox"> 已逐项核对，按目标饰品单位使用下方用量</label></div>
+            <div id="preview-rows" class="preview-rows"></div>
+          </section>
+        </div>
+      </div>
+      <footer class="dialog-footer">
+        <div class="selection"><strong id="selection-count" role="status">待添加 0 项</strong><span id="selection-note">先选择来源饰品</span></div>
+        <div class="footer-actions"><button type="button" class="button" id="cancel-copy">取消</button><button type="button" class="button primary" id="apply-copy" disabled>添加到当前 BOM</button></div>
+      </footer>
+    </div>
+  </dialog>
+</body>
+</html>

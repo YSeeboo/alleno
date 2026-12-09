@@ -56,6 +56,20 @@ test('review opens complete history without allocation writes and clears stale o
   assert.match(pageSource, /旧批次仅作参考/)
 })
 
+test('the shortfall banner only counts settled production gaps involving this order', () => {
+  const sources = [
+    source({ source_item_id: 1, status: 'completed', allocations: [{ order_id: 'OR-A', quantity: 30 }], receipt_check: { customer_shortfall: 5 } }),
+    source({ source_item_id: 2, status: 'completed', allocations: [{ order_id: 'OR-B', quantity: 20 }], receipt_check: { customer_shortfall: 3 } }),
+    source({ source_item_id: 3, status: 'completed', allocations: [{ order_id: 'OR-A', quantity: 10 }], receipt_check: { production_shortfall: 4, customer_shortfall: 0 } }),
+    source({ source_item_id: 4, allocations: [{ order_id: 'OR-A', quantity: 30 }], receipt_check: { pending_receipt: 4, customer_shortfall: null } }),
+  ]
+  const { ctx, calls } = setup(sources)
+  assert.equal(ctx.customerShortfallCount.value, 1)
+  assert.deepEqual(calls, [])
+  assert.match(pageSource, /这不是待出货数量/)
+  assert.match(pageSource, /@click="openSource\(source\)"/)
+})
+
 test('production deep links wait for loaded content, then scroll and focus the requested section', async () => {
   const { ctx, state } = setup()
   const actions = [], previous = globalThis.document

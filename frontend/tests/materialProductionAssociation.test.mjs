@@ -27,13 +27,14 @@ const output = (id = 501, overrides = {}) => ({ source_type: 'handcraft', source
   public_unallocated: 40, allocations: [], revision: 'r'.repeat(64), status: 'processing', ...overrides })
 const data = (overrides = {}) => ({ order_id: 'OR-0015', editable: true, lines: [], materials: [demand()], sources: [output()], ...overrides })
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
-function setup(response = data(), api = {}) {
+function setup(response = data(), api = {}, props = {}) {
   const calls = [], emitted = []
   const state = globalThis.__material = { mounted: [], unmounted: [], guards: [], api: {
     listOrders: async () => ({ data: [] }), getOrderProduction: async () => ({ data: response }),
-    replaceOrderProductionBatch: async (...args) => { calls.push(args) }, ...api,
+    replaceOrderProductionBatch: async (...args) => { calls.push(args) },
+    convertLegacyProductionLink: async (...args) => { calls.push(args) }, ...api,
   } }
-  const ctx = Dialog.setup({ productionOrderId: 'HC-A' }, { expose() {}, emit: (...args) => emitted.push(args) })
+  const ctx = Dialog.setup({ productionOrderId: 'HC-A', ...props }, { expose() {}, emit: (...args) => emitted.push(args) })
   ctx.orderId.value = 'OR-0015'
   return { ctx, calls, emitted, state }
 }
@@ -41,10 +42,12 @@ function setup(response = data(), api = {}) {
 test('real batch dialog compiles and handcraft integration no longer sends issued-input IDs', () => {
   const template = compileTemplate({ source: descriptor.template.content, filename: 'ProductionOrderLinkDialog.vue', id: 'material-production', compilerOptions: { bindingMetadata: script.bindings } })
   assert.deepEqual(template.errors, [])
-  const handcraft = readFileSync(new URL('../src/views/handcraft/HandcraftDetail.vue', import.meta.url), 'utf8')
-  assert.match(handcraft, /<ProductionOrderLinkDialog/)
-  assert.doesNotMatch(handcraft, /handcraft_part_item_ids|doBatchLink/)
-  assert.match(handcraft, /loadJewelries\(\), loadBreakdown\(\), loadJewelryItemOrderLinks\(\)/)
+  for (const [folder, name] of [['handcraft', 'HandcraftDetail'], ['plating', 'PlatingDetail']]) {
+    const page = readFileSync(new URL(`../src/views/${folder}/${name}.vue`, import.meta.url), 'utf8')
+    assert.match(page, new RegExp(`<ProductionOrderLinkDialog v-if="allocationDialog" source-type="${folder}"[^>]+:source-item-id="allocationDialog.itemId"`))
+    assert.match(page, /@click="openAllocation\(\)"/)
+    assert.doesNotMatch(page, /handcraft_part_item_ids|doBatchLink|createLink\(/)
+  }
 })
 
 test('material identities preserve parent order lines and do not overwrite direct-product quantities', () => {
@@ -182,4 +185,39 @@ test('plating BOM quantities support four decimals while handcraft and final pro
   assert.throws(() => allocationPayload(lines, plated, { 'material:10:A': 1.23456 }))
   assert.throws(() => allocationPayload(lines, output(), { 'material:10:A': 1.5 }))
   assert.equal(sourceQuantities(lines, output(), true)['material:10:A'], 1)
+})
+
+test('single plating row and batch both match received product IDs, with no matching by issued ID', async () => {
+  const raw = { id: 71, product_type: 'part', product_id: 'raw', quantity: 20 }
+  const gold = { id: 72, product_type: 'part', product_id: 'A', quantity: 20 }
+  const plated = (id, overrides) => output(id, { source_type: 'plating', production_order_id: 'EP-A', input_part_id: 'raw', ...overrides })
+  const response = data({ lines: [raw, gold], materials: [], sources: [plated(501), plated(502, { product_id: 'raw' })] })
+  for (const sourceItemId of [501, undefined]) {
+    const { ctx, calls } = setup(response, {}, { sourceType: 'plating', productionOrderId: 'EP-A', sourceItemId })
+    await ctx.load(); await ctx.save()
+    assert.deepEqual(calls[0][1].map(row => [row.source_item_id, row.allocations.map(a => a.order_item_id)]),
+      sourceItemId ? [[501, [72]]] : [[501, [72]], [502, [71]]])
+  }
+})
+
+test('legacy conversion starts at zero, pins the old order and submits only the confirmed quantity', async () => {
+  const legacyLink = { link_id: 7, order_id: 'OR-A', can_convert: true }
+  const line = { id: 72, product_type: 'part', product_id: 'A', quantity: 20, legacy_claim: true }
+  const response = data({ order_id: 'OR-A', lines: [line], materials: [], sources: [
+    output(501, { legacy_claim: true, public_unallocated: null, legacy_order_links: [legacyLink] }), output(502),
+  ] })
+  const { ctx, calls, emitted, state } = setup(response, {}, { sourceItemId: 501, legacyLink })
+  const oldWindow = globalThis.window
+  globalThis.window = { addEventListener() {} }
+  try { await state.mounted[0]() } finally { globalThis.window = oldWindow }
+  assert.equal(ctx.orderId.value, 'OR-A')
+  assert.deepEqual(ctx.quantities.value, { 501: { 72: 0 } })
+  await ctx.save()
+  assert.equal(calls.length, 0)
+  ctx.quantities.value[501][72] = 13
+  await ctx.save()
+  assert.deepEqual(calls, [['OR-A', 7, {
+    source_type: 'handcraft', source_item_id: 501, revision: 'r'.repeat(64), allocations: [{ order_item_id: 72, quantity: 13 }],
+  }]])
+  assert.deepEqual(emitted, [['saved']])
 })

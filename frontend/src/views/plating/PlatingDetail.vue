@@ -19,7 +19,7 @@
     <n-spin :show="loading">
       <template v-if="order">
         <ProductionArchiveNotice :order="order" />
-        <ProductionUses type="plating" :order-id="order.id" />
+        <ProductionUses ref="productionUses" type="plating" :order-id="order.id" />
         <div class="pd-stepper" aria-label="单据业务进度">
           <template v-for="(stage, index) in stages" :key="stage">
             <div v-if="index" class="pd-step-line" :class="{ 'is-done': stageIndex >= index }"></div>
@@ -111,11 +111,11 @@
             <div class="pd-section-title"><h3 id="plating-items-title">电镀明细</h3><span class="pd-count">{{ items.length }} 项</span></div>
             <n-space size="small" align="center">
               <span class="pd-hint">{{ order.archived_at ? '历史归档 · 明细只读' : isPending() ? '点击对应内容直接修改，回车或点击空白处保存' : '配件与数量在发出后锁定' }}</span>
-              <n-button v-if="items.length > 0 && !order.archived_at" size="small" @click="openBatchLinkModal">批量关联订单</n-button>
+              <n-button v-if="items.length && canAllocate" size="small" @click="openAllocation()">批量分配给订单</n-button>
               <n-button v-if="isPending()" type="primary" size="small" secondary @click="openAddModal">+ 添加配件</n-button>
             </n-space>
           </div>
-          <n-data-table v-if="items.length" class="pd-table" :columns="itemColumns" :data="items" :bordered="false" :row-key="(r) => r.id" :scroll-x="1755" />
+          <n-data-table v-if="items.length" class="pd-table" :columns="itemColumns" :data="items" :bordered="false" :row-key="(r) => r.id" :scroll-x="1880" />
           <n-empty v-else description="暂无明细" style="padding: 24px;" />
           <p class="pd-table-note">实收不含损耗；未收回 = 发出 − 实收 − 已确认损耗。不同单位不合计，可直接点击对应内容修改。</p>
         </section>
@@ -251,62 +251,7 @@
       @uploaded="handleDeliveryImageUploaded"
     />
 
-    <!-- Single Link Modal: select order → select matching todo item → confirm -->
-    <n-modal v-model:show="linkModalVisible" preset="card" title="关联订单" :style="{ width: isMobile ? '95vw' : '600px' }">
-      <n-form :label-placement="isMobile ? 'top' : 'left'" label-width="80">
-        <n-form-item label="选择订单">
-          <n-select
-            v-model:value="linkForm.orderId"
-            :options="orderOptions"
-            filterable
-            placeholder="搜索订单号或客户名"
-            @update:value="onLinkOrderSelect"
-          />
-        </n-form-item>
-        <n-form-item v-if="linkTodoItems.length > 0" label="匹配配件">
-          <n-radio-group v-model:value="linkForm.todoItemId">
-            <n-space vertical>
-              <n-radio v-for="t in linkTodoItems" :key="t.id" :value="t.id">
-                {{ t.part_name || t.part_id }} — 需要 {{ t.required_qty }}
-              </n-radio>
-            </n-space>
-          </n-radio-group>
-        </n-form-item>
-        <div v-if="linkForm.orderId && linkTodoItems.length === 0 && !linkTodoLoading" style="color: #999; padding: 8px 0;">
-          该订单配件清单中没有匹配的配件
-        </div>
-        <n-spin v-if="linkTodoLoading" size="small" />
-      </n-form>
-      <template #footer>
-        <n-space justify="end">
-          <n-button @click="linkModalVisible = false">取消</n-button>
-          <n-button type="primary" :loading="linkSubmitting" :disabled="!linkForm.todoItemId" @click="doCreateLink">确认关联</n-button>
-        </n-space>
-      </template>
-    </n-modal>
-
-    <!-- Batch Link Modal: select order → auto-match by part_id -->
-    <n-modal v-model:show="batchLinkModalVisible" preset="card" title="批量关联订单" :style="{ width: isMobile ? '95vw' : '500px' }">
-      <n-form :label-placement="isMobile ? 'top' : 'left'" label-width="80">
-        <n-form-item label="选择订单">
-          <n-select
-            v-model:value="batchLinkOrderId"
-            :options="orderOptions"
-            filterable
-            placeholder="搜索订单号或客户名"
-          />
-        </n-form-item>
-        <div style="color: #666; font-size: 13px; padding: 4px 0;">
-          将自动按配件编号匹配该订单配件清单中的行，所有明细项都会参与匹配
-        </div>
-      </n-form>
-      <template #footer>
-        <n-space justify="end">
-          <n-button @click="batchLinkModalVisible = false">取消</n-button>
-          <n-button type="primary" :loading="batchLinkSubmitting" :disabled="!batchLinkOrderId" @click="doBatchLink">确认批量关联</n-button>
-        </n-space>
-      </template>
-    </n-modal>
+    <ProductionOrderLinkDialog v-if="allocationDialog" source-type="plating" :production-order-id="allocationDialog.orderId" :source-item-id="allocationDialog.itemId" :legacy-link="allocationDialog.legacyLink" @close="allocationDialog = null" @saved="onProductionLinked" />
 
     <!-- Receipt Link Modal -->
     <n-modal v-model:show="receiptLinkModalVisible" preset="card" title="关联电镀回收单" :style="{ width: isMobile ? '95vw' : '520px' }">
@@ -411,6 +356,8 @@
 <script setup>
 import BatchAddDialog from '@/components/BatchAddDialog.vue'
 import ProductionUses from '@/components/ProductionUses.vue'
+import ProductionOrderLinkDialog from '@/components/fulfillment/ProductionOrderLinkDialog.vue'
+import { useProductionAllocations } from '@/composables/useProductionAllocations'
 import ProductionArchiveNotice from '@/components/ProductionArchiveNotice.vue'
 import FloatingActionBar from '@/components/FloatingActionBar.vue'
 import FloatingActionButton from '@/components/FloatingActionButton.vue'
@@ -434,7 +381,6 @@ import {
   updatePlatingItem, deletePlatingItem,
   updatePlatingDeliveryImages, updatePlatingOrder,
   downloadPlatingExcel, downloadPlatingPdf,
-  getPlatingAllItemOrders, deletePlatingItemOrderLink,
   getPlatingReceiptLinks, getAvailableReceipts, linkPlatingItemToReceipt,
 } from '@/api/plating'
 import { deletePlatingReceiptItem } from '@/api/platingReceipts'
@@ -443,7 +389,6 @@ import { listSuppliers, createSupplier } from '@/api/suppliers'
 import { changeOrderStatus } from '@/api/kanban'
 import { listParts, getColorVariants } from '@/api/parts'
 import { compositeTargetConfirmation, createPlatingTarget, lookupPlatingTarget } from '@/api/platingTargets'
-import { listOrders, getTodo, createLink, batchLink } from '@/api/orders'
 import { renderImageThumb, renderOptionWithImage } from '@/utils/ui'
 import ImageUploadModal from '@/components/ImageUploadModal.vue'
 
@@ -768,6 +713,7 @@ const loadData = async () => {
   if (!isPending()) {
     stopEditNote()
   }
+  await refreshAllocations()
 }
 
 const { sending, doSend: dispatchOrder } = useSendWithStockSupplement({
@@ -1259,164 +1205,13 @@ const doUnlinkReceipt = (itemId, link) => {
   })
 }
 
-// --- Order Link ---
-const orderOptions = ref([])
-const itemOrderLinks = ref({}) // itemId -> [{order_id, customer_name, link_id}]
+// --- Order allocations ---
+const { productionUses, allocationDialog, canAllocate, openAllocation, refreshAllocations, finishAllocation, renderAllocationCell } =
+  useProductionAllocations('plating', order, message)
 
-const linkModalVisible = ref(false)
-const linkForm = ref({ itemId: null, partId: null, orderId: null, todoItemId: null })
-const linkTodoItems = ref([])
-const linkTodoLoading = ref(false)
-const linkSubmitting = ref(false)
-
-const batchLinkModalVisible = ref(false)
-const batchLinkOrderId = ref(null)
-const batchLinkSubmitting = ref(false)
-
-const loadOrderOptions = async () => {
-  try {
-    const { data } = await listOrders()
-    orderOptions.value = data.map((o) => ({
-      label: `${o.id} — ${o.customer_name}`,
-      value: o.id,
-    }))
-  } catch (_) {}
-}
-
-const loadItemOrderLinks = async () => {
-  try {
-    const { data } = await getPlatingAllItemOrders(route.params.id)
-    // data is {item_id: [...]} with integer keys serialized as strings
-    const map = {}
-    for (const [key, val] of Object.entries(data)) {
-      map[Number(key)] = val
-    }
-    itemOrderLinks.value = map
-  } catch (_) {
-    itemOrderLinks.value = {}
-  }
-}
-
-const openLinkModal = (row) => {
-  linkForm.value = { itemId: row.id, partId: row.part_id, orderId: null, todoItemId: null }
-  linkTodoItems.value = []
-  linkModalVisible.value = true
-  loadOrderOptions()
-}
-
-const onLinkOrderSelect = async (orderId) => {
-  linkForm.value.todoItemId = null
-  linkTodoItems.value = []
-  if (!orderId) return
-  linkTodoLoading.value = true
-  try {
-    const { data } = await getTodo(orderId)
-    // Filter to matching part_id
-    linkTodoItems.value = data.filter((t) => t.part_id === linkForm.value.partId)
-    if (linkTodoItems.value.length === 1) {
-      linkForm.value.todoItemId = linkTodoItems.value[0].id
-    }
-  } catch (_) {
-    linkTodoItems.value = []
-  } finally {
-    linkTodoLoading.value = false
-  }
-}
-
-const doCreateLink = async () => {
-  if (!linkForm.value.todoItemId) return
-  linkSubmitting.value = true
-  try {
-    await createLink(linkForm.value.orderId, {
-      order_todo_item_id: linkForm.value.todoItemId,
-      plating_order_item_id: linkForm.value.itemId,
-    })
-    message.success('关联成功')
-    linkModalVisible.value = false
-    await loadItemOrderLinks()
-  } catch (e) {
-    message.error(e.response?.data?.detail || '关联失败')
-  } finally {
-    linkSubmitting.value = false
-  }
-}
-
-const openBatchLinkModal = () => {
-  batchLinkOrderId.value = null
-  batchLinkModalVisible.value = true
-  loadOrderOptions()
-}
-
-const doBatchLink = async () => {
-  if (!batchLinkOrderId.value) return
-  batchLinkSubmitting.value = true
-  try {
-    const allItemIds = items.value.map((i) => i.id)
-    const { data } = await batchLink(batchLinkOrderId.value, {
-      order_id: batchLinkOrderId.value,
-      plating_order_item_ids: allItemIds,
-    })
-    const msg = [`成功关联 ${data.linked} 项`]
-    if (data.skipped.length > 0) {
-      msg.push(`跳过: ${data.skipped.join(', ')}`)
-    }
-    message.success(msg.join('，'))
-    batchLinkModalVisible.value = false
-    await loadItemOrderLinks()
-  } catch (e) {
-    message.error(e.response?.data?.detail || '批量关联失败')
-  } finally {
-    batchLinkSubmitting.value = false
-  }
-}
-
-const doUnlinkPlatingItem = (itemId, link) => {
-  dialog.warning({
-    title: '解除关联',
-    content: `确认解除与订单「${link.order_id}」的关联？`,
-    positiveText: '确认',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      try {
-        await deletePlatingItemOrderLink(route.params.id, itemId, link.link_id)
-        message.success('已解除关联')
-        await loadItemOrderLinks()
-      } catch (_) {}
-    },
-  })
-}
-
-const renderOrderLinkCell = (row) => {
-  const links = itemOrderLinks.value[row.id] || []
-  if (order.value?.archived_at) return links.map((link) => link.order_id).join('、') || '—'
-  if (links.length === 0) {
-    return h(NButton, {
-      size: 'small',
-      text: true,
-      type: 'primary',
-      onClick: () => openLinkModal(row),
-    }, { default: () => '关联订单' })
-  }
-  return h('div', { style: 'display: flex; flex-wrap: wrap; gap: 4px; align-items: center;' }, [
-    ...links.map((link) => h('span', {
-      style: 'display: inline-flex; align-items: center; gap: 2px; background: #f0f9eb; border: 1px solid #c2e7b0; border-radius: 4px; padding: 1px 6px; font-size: 12px;',
-    }, [
-      h('span', null, link.order_id),
-      h(NButton, {
-        size: 'tiny',
-        quaternary: true,
-        type: 'error',
-        style: 'padding: 0 2px;',
-        onClick: () => doUnlinkPlatingItem(row.id, link),
-      }, { default: () => '×' }),
-    ])),
-    h(NButton, {
-      size: 'tiny',
-      text: true,
-      type: 'primary',
-      onClick: () => openLinkModal(row),
-    }, { default: () => '+' }),
-  ])
+async function onProductionLinked() {
+  finishAllocation()
+  await refreshAllocations()
 }
 
 const renderReceiptLinkCell = (row) => {
@@ -1702,11 +1497,12 @@ const itemColumns = [
   { title: '重量', key: 'weight', width: 165, render: (row) => renderField('weight', row) },
   { title: '备注', key: 'note', width: 200, render: renderNoteCell },
   {
-    title: '关联单据', key: 'links', width: 200,
-    render: (row) => h('div', { class: 'pd-references' }, [
-      renderOrderLinkCell(row),
-      renderReceiptLinkCell(row),
-    ]),
+    title: '订单份额', key: 'order_allocations', width: 175,
+    render: renderAllocationCell,
+  },
+  {
+    title: '回收单据', key: 'links', width: 150,
+    render: row => h('div', { class: 'pd-references' }, [renderReceiptLinkCell(row)]),
   },
   { title: '状态', key: 'status', width: 90, render: (row) => h('span', { class: ['pd-item-status', row.status === '未送出' ? 'is-gray' : platingReceiptQuantities(row).remaining === 0 ? 'is-green' : 'is-amber'] }, platingReceiptQuantities(row).remaining === 0 && row.loss_qty ? '已核销' : row.status) },
   { title: '操作', key: 'actions', width: 140, render: (row) => renderField('actions', row) },
@@ -1714,7 +1510,7 @@ const itemColumns = [
 
 onMounted(async () => {
   try {
-    // Load parts/colors and data in parallel; order links also in parallel with loadData
+    // Load parts/colors, then load details and receipt links in parallel.
     const [{ data: parts }, colorsRes] = await Promise.all([listParts(), getColorVariants()])
     allParts.value = parts
     parts.forEach((p) => { partMap.value[p.id] = p })
@@ -1727,7 +1523,7 @@ onMounted(async () => {
       unit: p.unit,
     }))
     colorVariantList.value = colorsRes.data
-    await Promise.all([loadData(), loadItemOrderLinks(), loadItemReceiptLinks()])
+    await Promise.all([loadData(), loadItemReceiptLinks()])
   } finally {
     loading.value = false
   }

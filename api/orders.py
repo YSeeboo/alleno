@@ -1,6 +1,6 @@
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from typing import Optional
 from sqlalchemy.orm import Session
@@ -9,8 +9,9 @@ from pydantic import BaseModel as _BaseModel, Field as _Field
 
 from database import get_db
 from schemas.production_allocation import AllocationReplace, AllocationBatch, OrderHandcraftCreate, OrderHandcraftBatchCreate
-from api.deps import require_permission
-from services.production_allocation import order_production, replace_order_source, replace_order_sources
+from api.deps import get_current_user, require_permission
+from api.order_sample_sources import router as sample_sources_router
+from services.production_allocation import convert_legacy_order_source, order_production, replace_order_source, replace_order_sources
 from schemas.order import (
     OrderCreate, OrderResponse, OrderItemResponse, StatusUpdate,
     OrderTodoItemResponse, LinkCreateRequest, LinkResponse,
@@ -23,6 +24,13 @@ from schemas.order import (
 )
 from typing import Optional
 from schemas.order_cost_snapshot import OrderCostSnapshotResponse
+from schemas.order_dedicated_material import (
+    DedicatedMaterialCreate, DedicatedMaterialPart, DedicatedMaterialResponse, DedicatedMaterialUpdate,
+)
+from services.order_dedicated_material import (
+    create_dedicated_material, delete_dedicated_material, list_dedicated_materials,
+    search_dedicated_material_parts, update_dedicated_material,
+)
 from services.order import (
     add_order_item,
     create_order,
@@ -62,6 +70,7 @@ class PackagingCostUpdate(_BaseModel):
 
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
+router.include_router(sample_sources_router)
 
 
 @router.get("/", response_model=list[OrderResponse])
@@ -120,6 +129,43 @@ def api_order_production(order_id: str, db: Session = Depends(get_db)):
         return order_production(db, order_id)
 
 
+@router.get("/{order_id}/dedicated-material-options", response_model=list[DedicatedMaterialPart])
+def api_search_dedicated_material_parts(order_id: str, q: str = Query(max_length=100), db: Session = Depends(get_db)):
+    if get_order(db, order_id) is None:
+        raise HTTPException(status_code=404, detail="订单不存在")
+    return search_dedicated_material_parts(db, q)
+
+
+@router.get("/{order_id}/dedicated-materials", response_model=list[DedicatedMaterialResponse])
+def api_list_dedicated_materials(order_id: str, db: Session = Depends(get_db)):
+    if get_order(db, order_id) is None:
+        raise HTTPException(status_code=404, detail="订单不存在")
+    return list_dedicated_materials(db, order_id)
+
+
+@router.post("/{order_id}/dedicated-materials", response_model=DedicatedMaterialResponse, status_code=201)
+def api_create_dedicated_material(order_id: str, body: DedicatedMaterialCreate, db: Session = Depends(get_db)):
+    with service_errors():
+        return create_dedicated_material(db, order_id, **body.model_dump())
+
+
+@router.put("/{order_id}/dedicated-materials/{material_id}", response_model=DedicatedMaterialResponse)
+def api_update_dedicated_material(order_id: str, material_id: int, body: DedicatedMaterialUpdate,
+                                  db: Session = Depends(get_db)):
+    with service_errors():
+        row = update_dedicated_material(db, order_id, material_id, **body.model_dump())
+        if row is None:
+            raise HTTPException(status_code=404, detail="本单用料记录不存在，请刷新核对")
+        return row
+
+
+@router.delete("/{order_id}/dedicated-materials/{material_id}", status_code=204)
+def api_delete_dedicated_material(order_id: str, material_id: int, db: Session = Depends(get_db)):
+    with service_errors():
+        if not delete_dedicated_material(db, order_id, material_id):
+            raise HTTPException(status_code=404, detail="本单用料记录不存在，请刷新核对")
+
+
 @router.post("/{order_id}/production/handcraft", status_code=201, dependencies=[require_permission("handcraft")])
 def api_create_order_handcraft(order_id: str, body: OrderHandcraftCreate, db: Session = Depends(get_db)):
     from services.order_production_creation import create_order_handcraft
@@ -147,10 +193,26 @@ def api_create_order_handcraft_batch(order_id: str, body: OrderHandcraftBatchCre
         return create_order_handcraft_batch(db, order_id, body.model_dump())
 
 
-@router.post("/{order_id}/production/batch", dependencies=[require_permission("handcraft")])
-def api_replace_order_production_batch(order_id: str, body: AllocationBatch, db: Session = Depends(get_db)):
+def _require_production_modules(user, source_types):
+    if not user.is_admin and not set(source_types).issubset(user.permissions or []):
+        raise HTTPException(status_code=403, detail="缺少对应加工模块权限")
+
+
+@router.post("/{order_id}/production/batch")
+def api_replace_order_production_batch(order_id: str, body: AllocationBatch, db: Session = Depends(get_db),
+                                       user=Depends(get_current_user)):
+    _require_production_modules(user, (row.source_type for row in body.sources))
     with service_errors():
         return replace_order_sources(db, order_id, [row.model_dump() for row in body.sources])
+
+
+@router.put("/{order_id}/production/legacy/{link_id}")
+def api_convert_legacy_order_production(order_id: str, link_id: int, body: AllocationReplace,
+                                        db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _require_production_modules(user, [body.source_type])
+    with service_errors():
+        return convert_legacy_order_source(db, order_id, body.source_type, body.source_item_id, body.revision,
+                                           [row.model_dump() for row in body.allocations], link_id, user.username)
 
 
 @router.post("/{order_id}/items", response_model=OrderItemResponse, status_code=201)

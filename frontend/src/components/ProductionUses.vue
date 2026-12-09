@@ -76,6 +76,7 @@ watch(() => [props.type, props.orderId], () => {
   sources.value = []; loaded.value = false; expanded.value = false
   load()
 }, { immediate: true })
+defineExpose({ sources, loading, error, loaded, load })
 </script>
 
 <style scoped>

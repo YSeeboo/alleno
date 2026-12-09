@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' data:; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <title>新建手工回收单 · 界面 Demo · ALLENOP</title>
+  <link rel="icon" href="../../favicon-white.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a href="#content" class="skip-link">跳到回收单</a>
+  <aside class="sidebar" aria-label="工作台位置示意">
+    <div class="brand"><span class="brand-mark">a.</span> ALLENOP</div>
+    <div class="workspace"><span>A</span><div>Allen 工作台<small>饰品业务管理</small></div></div>
+    <div class="nav-caption">工作空间</div>
+    <div class="nav-item">▦ <span>工作概览</span></div><div class="nav-item">▤ <span>订单管理</span></div><div class="nav-item">◇ <span>商品管理</span></div>
+    <div class="nav-caption">生产与库存</div>
+    <div class="nav-item">▧ <span>电镀管理</span></div><div class="nav-item active">♧ <span>手工管理</span><i></i></div><div class="nav-item">▱ <span>配件采购</span></div><div class="nav-item">▥ <span>库存管理</span></div>
+    <div class="sidebar-foot"><span class="avatar">A</span><div>设计预览<small>左侧导航仅作示意</small></div></div>
+  </aside>
+  <div class="shell">
+    <div class="demo-bar"><span><i></i> 交互 Demo <b>虚构数据 · 不连接业务接口</b></span><button id="reset-demo">重置演示 ↺</button></div>
+    <main id="content">
+      <div class="breadcrumb">生产管理 <span>/</span> 手工管理 <span>/</span> 手工回收</div>
+      <header class="page-head"><div><div class="eyebrow">HANDCRAFT / RECEIVE</div><h1>新建手工回收单</h1><p>选好来源，按实际数量收回。每一笔产出，都有迹可循。</p></div><span class="draft-tag"><i></i> 未提交</span></header>
+      <div class="scene-bar" aria-label="Demo 场景"><span>体验场景</span><button data-scene="regular" aria-pressed="true">日常回收</button><button data-scene="code" aria-pressed="false">回执定位</button><button data-scene="over" aria-pressed="false">实际超收</button><button data-scene="empty" aria-pressed="false">从空白开始</button></div>
+      <div class="layout">
+        <div class="main-column">
+          <section class="panel info-panel" aria-labelledby="info-title">
+            <header class="section-head"><h2 id="info-title"><span class="step">01</span> 回收信息</h2><span class="section-note">先确认回收来源</span></header>
+            <div class="info-grid">
+              <label class="field"><span>手工商家 <em>*</em><small id="supplier-hint">选择本次交回货物的商家</small></span><select id="supplier"><option value="">选择手工商家</option><option>阿芳手工坊</option><option>小林工作室</option></select></label>
+              <div class="field"><label for="code">回执编码 <small>可选 · 输入后自动定位商家</small></label><div class="code-input"><span>⌗</span><input id="code" placeholder="输入 5 位回执编码" maxlength="5" autocomplete="off"><button id="locate-code" aria-label="按回执编码定位">定位 ↗</button></div></div>
+              <label class="field"><span>回收日期 <small>对应单据创建日期</small></span><input type="date" id="receipt-date" value="2026-11-24"></label>
+              <label class="field"><span>备注 <small>选填</small></span><input id="note" placeholder="例如：本批已核对，分两袋交回" maxlength="200"></label>
+            </div>
+            <div id="scope-banner" class="scope-banner" hidden></div><div id="code-error" class="inline-error" role="alert" hidden></div>
+          </section>
+          <section class="panel outputs-panel" aria-labelledby="outputs-title">
+            <header class="section-head"><div><h2 id="outputs-title"><span class="step">02</span> 产出回收 <span id="output-count" class="count-tag"></span></h2><p>按来源分别录入；已结清来源也可按实际数量继续回收。</p></div><span class="unit-note">数量为整数</span></header>
+            <div class="filter-row"><div class="search"><span>⌕</span><input type="search" id="search" placeholder="搜索产出名称 / 商品编号 / 手工单" aria-label="搜索产出"></div><label class="date-filter"><span>单据日期</span><input type="date" id="source-date" aria-label="筛选来源单据日期"></label></div>
+            <div class="list-toolbar"><div class="segments" role="group" aria-label="产出筛选"><button data-filter="all" aria-pressed="true">全部来源</button><button data-filter="remaining" aria-pressed="false">尚有未收</button><button data-filter="selected" aria-pressed="false">只看已选 <span id="selected-count">2</span></button></div><button id="select-visible" class="text-button">选择当前结果</button></div>
+            <div id="output-list" aria-live="polite"></div>
+            <footer class="list-foot"><span id="list-caption"></span><span>同款不同手工单，独立核对</span></footer>
+          </section>
+          <section class="panel materials-panel" aria-labelledby="materials-title"><div class="material-icon">↶</div><div><h2 id="materials-title">配件退料 <span class="optional">可选</span></h2><p id="materials-caption">未用完的材料单独退回，不计入产出及手工费。</p><div id="materials-chips"></div></div><button class="button" id="edit-materials">＋ 添加退料</button></section>
+          <div class="safe-note"><span>ⓘ</span> 超收只做提示，不拦截实际回收；未收差额不会自动记为损耗。</div>
+        </div>
+        <aside class="summary-column" aria-label="本次回收核对">
+          <section class="panel summary-panel"><div class="summary-eyebrow">RECEIPT SUMMARY</div><h2>本次回收</h2><div class="summary-merchant" id="summary-merchant"></div><div id="summary-items"></div><div class="summary-total"><span>手工费合计 <small>仅计算已选产出</small></span><strong id="total-amount">¥ 0.00</strong></div><div id="price-note" class="price-note"></div><div class="payment"><span>付款状态</span><div role="group" aria-label="付款状态" class="payment-options"><button data-payment="未付款" aria-pressed="true">未付款</button><button data-payment="已付款" aria-pressed="false">已付款</button></div></div><div id="summary-warning" class="summary-warning" hidden></div><button id="review" class="button primary review-button">核对并提交 <span>→</span></button><div class="demo-submit-note">Demo 仅预览单据，不会实际提交</div></section>
+          <div class="help-note"><span>✓</span><div>保留清晰的来源关系<p>产出回收入库，配件退料另行记录；手工费成本变动仍需单独确认。</p></div></div>
+        </aside>
+      </div>
+      <footer class="page-footer"><span>ALLENOP <i>/</i> 让每一次交接更清楚</span><span>DESIGN PREVIEW · 2026.11</span></footer>
+    </main>
+  </div>
+  <div class="mobile-submit"><div><span id="mobile-count">已选 0 项产出</span><strong id="mobile-total">¥ 0.00</strong></div><button id="mobile-review" class="button primary">核对回收单 →</button></div>
+  <dialog id="materials-dialog" aria-labelledby="materials-dialog-title"><header><div><div class="eyebrow">MATERIAL RETURN</div><h2 id="materials-dialog-title">配件退料</h2><p>填写实际退回数量，允许小数及超收；不计手工费。</p></div><button class="close-button" data-close="materials-dialog" aria-label="关闭配件退料">×</button></header><div class="dialog-body" id="material-rows"></div><div id="material-error" class="inline-error" role="alert" hidden></div><footer><span id="material-count"></span><div><button class="button" data-close="materials-dialog">取消</button><button class="button primary" id="confirm-materials">确认退料</button></div></footer></dialog>
+  <dialog id="peek-dialog" aria-labelledby="peek-title"></dialog>
+  <dialog id="review-dialog" aria-labelledby="review-title"></dialog>
+  <dialog id="switch-dialog" aria-labelledby="switch-title"><header><div><div class="eyebrow">CHANGE SOURCE</div><h2 id="switch-title">切换回收来源？</h2><p>已填写的产出与配件退料将清空，日期、备注和付款状态保留。</p></div></header><footer><button class="button" data-close="switch-dialog">保留当前内容</button><button class="button primary" id="confirm-switch">确认切换</button></footer></dialog>
+  <div id="toast" role="status" hidden></div>
+  <noscript>请启用 JavaScript 查看交互 Demo。本页面不连接业务接口。</noscript>
+</body>
+</html>

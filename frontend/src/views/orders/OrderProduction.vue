@@ -7,6 +7,9 @@
     <n-spin :show="loading">
       <n-alert v-if="loadError" type="error">{{ loadError }}，请刷新后重试。</n-alert>
       <template v-if="data && !loadError">
+        <n-alert v-if="customerShortfallCount" type="warning" :bordered="false" class="wf-notice" title="加工实收不足以覆盖客户安排">
+          本单已关联的产出中有 {{ customerShortfallCount }} 项需核对。请在下方「手工生产安排」或「电镀生产安排」查看原单；这不是待出货数量，现货与其他来源请另外核对。
+        </n-alert>
         <div class="section-controls">
           <span class="section-controls-label">模块视图</span>
           <div class="section-control-group" role="group" aria-label="模块展开与收起" title="收起不影响已选内容和草稿">
@@ -30,8 +33,10 @@
           </tbody></n-table></div>
         </OrderSection>
         <OrderMaterials ref="orderMaterials" :key="data.order_id" :order-id="data.order_id" :lines="data.lines" :materials="data.materials || []" :editable="data.editable" accent-actions />
+        <OrderDedicatedMaterials :key="data.order_id" :order-id="data.order_id" :editable="data.editable" />
+        <OrderSampleSources :key="`samples-${data.order_id}`" :order-id="data.order_id" :editable="data.editable" :source-types="sampleSourceTypes" />
         <OrderSection v-for="type in ['handcraft', 'plating']" :key="type" :id="`${type}-production`" tabindex="-1" class="production-arrangement" :title="type === 'handcraft' ? '手工生产安排' : '电镀生产安排'">
-          <template #summary><n-tag v-if="visibleSources(type).some(s => s.legacy_claim || s.unit_mismatch || s.risk)" size="small" type="warning" :bordered="false">有待核对项</n-tag></template>
+          <template #summary><n-tag v-if="visibleSources(type).some(s => s.legacy_claim || s.unit_mismatch || receiptCheckNotices(s, data.order_id).some(n => n.warning))" size="small" type="warning" :bordered="false">有待核对项</n-tag></template>
           <template v-if="type === 'handcraft'" #header-extra>
             <n-button v-if="data.editable" size="small" type="primary" secondary :disabled="loading || saving" @click="openLinker">订单关联</n-button>
           </template>
@@ -42,11 +47,12 @@
               <td>
                 <n-button text type="primary" @click="openSource(source)">{{ source.production_order_id }}</n-button>
                 <small class="wf-subtext">{{ source.supplier_name }}</small>
-                <n-tag size="small" :bordered="false" :type="source.legacy_claim ? 'warning' : ownQuantity(source, data.order_id) ? 'success' : 'default'">{{ source.legacy_claim ? '旧归属待核对' : ownQuantity(source, data.order_id) ? '已关联本单' : '候选，未关联本单' }}</n-tag>
+                <n-tag size="small" :bordered="false" :type="source.legacy_claim ? 'warning' : ownQuantity(source, data.order_id) ? 'success' : 'default'">{{ source.legacy_claim ? '旧归属待核对' : ownQuantity(source, data.order_id) ? '已关联本单' : hasLegacyConversion(source) ? '本单当前无份额' : '候选，未关联本单' }}</n-tag>
+                <small v-if="hasLegacyConversion(source)" class="wf-subtext">本单旧整行关联已转换</small>
               </td>
               <td><ProductCell :line="{ ...source, id: source.source_item_id }" /><small v-if="type === 'plating'" class="wf-subtext">投入 {{ source.input_part_id }} → 目标 {{ source.product_id }}</small></td>
               <td><n-tag size="small" :bordered="false">{{ source.archived ? '历史归档' : { pending: '待发出', processing: '加工中', completed: '已结清' }[source.status] || source.status }}</n-tag></td>
-              <td>{{ source.planned }} {{ source.unit }}<small class="wf-subtext">实收 {{ source.received }} / 损耗 {{ source.loss }}</small><small v-if="source.risk" class="wf-subtext wf-amber">存在损耗，需核对交付缺口</small></td>
+              <td>{{ source.planned }} {{ source.unit }}<small class="wf-subtext">实收 {{ source.received }} / 损耗 {{ source.loss }}</small><small v-for="notice in receiptCheckNotices(source, data.order_id)" :key="notice.text" class="wf-subtext" :class="{ 'wf-amber': notice.warning }">{{ notice.text }}</small></td>
               <td class="wf-green"><strong>{{ ownQuantity(source, data.order_id) }}</strong></td>
               <td>{{ Number(source.allocated) - ownQuantity(source, data.order_id) }}<small class="wf-subtext">只读，不在本单修改</small></td>
               <td>{{ source.public_unallocated ?? '待核对' }}</td>
@@ -115,14 +121,16 @@ import OrderHandcraftDialog from '@/components/fulfillment/OrderHandcraftDialog.
 import OrderHandcraftBatchDialog from '@/components/fulfillment/OrderHandcraftBatchDialog.vue'
 import OrderMaterials from '@/components/fulfillment/OrderMaterials.vue'
 import OrderLegacyProductionReview from '@/components/fulfillment/OrderLegacyProductionReview.vue'
+import OrderDedicatedMaterials from '@/components/fulfillment/OrderDedicatedMaterials.vue'
+import OrderSampleSources from '@/components/fulfillment/OrderSampleSources.vue'
 import { useAuthStore } from '@/stores/auth'
 import { getOrderProduction, replaceOrderProduction, replaceOrderProductionBatch } from '@/api/productionAllocation'
-import { matchingLines, ownQuantity, allocationPayload, allocationBatchPayload, allocationBatchReview, associatedSources, handcraftLinkSources, sourceQuantities, productionDemandLines } from '@/utils/productionAllocation'
+import { matchingLines, ownQuantity, allocationPayload, allocationBatchPayload, allocationBatchReview, associatedSources, handcraftLinkSources, sourceQuantities, productionDemandLines, receiptCheckNotices } from '@/utils/productionAllocation'
 
 const route = useRoute(), router = useRouter(), message = useMessage()
 const auth = useAuthStore(), creatingLine = ref(null)
 const legacyReviewLine = ref(null), orderMaterials = ref(null)
-const sectionTitles = ['本单生产需求', '配件备料', '手工生产安排', '电镀生产安排', '已有批次与生产关联记录']
+const sectionTitles = ['本单生产需求', '配件备料', '本单专用用料', '打样来源', '手工生产安排', '电镀生产安排', '已有批次与生产关联记录']
 const collapsedSections = ref({})
 try {
   const stored = JSON.parse(localStorage.getItem('allen:order-production-sections:v1') || '{}')
@@ -142,6 +150,7 @@ async function showLegacyHistory() {
   await nextTick()
   orderMaterials.value?.openHistory()
 }
+const sampleSourceTypes = computed(() => ['handcraft', 'plating'].filter(type => auth.hasPermission(type)))
 const data = ref(null), order = ref(null), loading = ref(false), loadError = ref(''), saving = ref(false)
 const selected = ref(null), quantities = ref({}), showEditor = ref(false), saveError = ref('')
 const linking = ref(false), linkSearch = ref(''), linkSupplier = ref(null)
@@ -169,6 +178,9 @@ const linkQuantities = computed(() => Object.fromEntries(Object.entries(linkDraf
 const editorEntries = computed(() => linking.value ? Object.values(linkDrafts.value) : selected.value ? [{ source: selected.value, quantities: quantities.value }] : [])
 const batchReview = computed(() => allocationBatchReview(demandLines.value, linkSelectedSources.value, linkQuantities.value, data.value?.order_id))
 const visibleSources = type => associatedSources(data.value.sources, type, data.value.order_id)
+const customerShortfallCount = computed(() => (data.value?.sources || []).filter(source =>
+  Number(source.receipt_check?.customer_shortfall) > 0 && ownQuantity(source, data.value.order_id) > 0).length)
+const hasLegacyConversion = source => source.legacy_conversions?.some(row => row.order_id === data.value.order_id)
 const demandLines = computed(() => productionDemandLines(data.value))
 const linkSources = computed(() => handcraftLinkSources(data.value?.sources || [])
   .filter(source => matchingLines(demandLines.value, source).length > 0))

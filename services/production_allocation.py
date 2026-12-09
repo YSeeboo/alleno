@@ -2,7 +2,7 @@
 
 Lock order: customer Order -> BOM advisory locks -> production parent -> output row. Mutations in the
 legacy services use the same locks. Historical links are exclusive, unquantified
-claims, never inferred allocations. They must be reviewed at their original UI.
+claims, never inferred allocations. Conversion requires explicit confirmation.
 """
 import hashlib
 import json
@@ -11,12 +11,13 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from models.bom import Bom
 from models.handcraft_order import HandcraftOrder, HandcraftJewelryItem
 from models.jewelry import Jewelry
 from models.order import Order, OrderItem, OrderItemLink, OrderTodoItem, OrderTodoBatch, OrderTodoBatchJewelry
 from models.part import Part
 from models.plating_order import PlatingOrder, PlatingOrderItem
-from models.production_allocation import ProductionAllocation as Allocation
+from models.production_allocation import ProductionAllocation as Allocation, ProductionLinkConversion
 from models.production_loss import ProductionLoss
 from models.material_production import OrderMaterialDemand, MaterialProductionAllocation
 from services.material_production import (
@@ -87,6 +88,39 @@ def legacy_source_claim(db, source_type, item_id):
         item = db.get(HandcraftJewelryItem, item_id)
         return item is not None and item.customer_name is not None
     return False
+
+
+def _order_has_output_demand(db, order_id, kind, product_id):
+    items = db.query(OrderItem.id).filter(OrderItem.order_id == order_id, OrderItem.quantity > 0)
+    if kind == "jewelry":
+        return items.filter(OrderItem.jewelry_id == product_id).first() is not None
+    return (items.filter(OrderItem.part_id == product_id).first() is not None or
+            items.join(Bom, Bom.jewelry_id == OrderItem.jewelry_id)
+            .filter(Bom.part_id == product_id, Bom.qty_per_unit > 0).first() is not None)
+
+
+def _legacy_order_links(db, source_type, item, parent, *, has_allocations=False, unit_mismatch=False):
+    """Resolve old direct and TodoList links without inventing quantities."""
+    records = (db.query(OrderItemLink, OrderTodoItem).outerjoin(OrderTodoItem)
+               .filter(getattr(OrderItemLink, SOURCE[source_type][3]) == item.id)
+               .order_by(OrderItemLink.id).all())
+    if not records:
+        return []
+    handcraft_legacy_owner = source_type == "handcraft" and (
+        item.customer_name is not None or db.query(OrderTodoBatchJewelry.id)
+        .filter_by(handcraft_jewelry_item_id=item.id).first() is not None
+    )
+    convertible = (len(records) == 1 and not has_allocations and not unit_mismatch and not handcraft_legacy_owner
+                   and not parent.archived_at and parent.status in {"pending", "processing"}
+                   and item.status != "已收回" and item.qty > 0)
+    links = []
+    for link, todo in records:
+        order = db.get(Order, todo.order_id if todo else link.order_id) if todo or link.order_id else None
+        if order:
+            links.append({"link_id": link.id, "order_id": order.id, "customer_name": order.customer_name,
+                          "can_convert": convertible and order.status in EDITABLE_ORDERS
+                          and _order_has_output_demand(db, order.id, *product_key(item, source_type))})
+    return links
 
 
 def legacy_demand_batches(db, line):
@@ -202,6 +236,27 @@ def _revision(item, parent, rows):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
 
 
+def _receipt_check(item, parent, rows, uses, allocated, received, *, comparable):
+    """Compare one output's receipts, not warehouse stock or customer delivery."""
+    zero = Decimal(0)
+    planned = Decimal(item.qty)
+    settled = parent.status == "completed"
+    # The processing counter includes confirmed losses: these close the pending
+    # balance but are not usable output. Archiving alone is not completion.
+    pending = (max(zero, planned - Decimal(item.received_qty or 0))
+               if parent.status == "processing" and not parent.archived_at else None)
+    unit = (item.unit or "").strip()
+    comparable = comparable and bool(unit) and all(
+        (row.demand.unit or "").strip() == unit for row in rows if isinstance(row, MaterialProductionAllocation)
+    )
+    return {
+        "pending_receipt": pending,
+        "production_shortfall": max(zero, planned - received) if settled else None,
+        "customer_shortfall": max(zero, allocated - received) if settled and comparable else None,
+        "customer_order_count": len({use["order_id"] for use in uses if use["quantity"] > 0}),
+    }
+
+
 def _source_view(db, source_type, item, parent):
     rows = source_rows(db, source_type, item.id)
     used = sum((r.quantity for r in rows), Decimal(0))
@@ -210,7 +265,9 @@ def _source_view(db, source_type, item, parent):
     losses = db.query(ProductionLoss).filter_by(order_type=source_type, order_id=parent.id, item_id=item.id,
                                                item_type="plating_item" if source_type == "plating" else "handcraft_jewelry").all()
     loss_qty = sum((Decimal(str(row.loss_qty)) for row in losses), Decimal(0))
+    received = max(Decimal(0), Decimal(item.received_qty or 0) - loss_qty)
     product = _product(db, (kind, pid))
+    unit_mismatch = _unit_mismatch(product, item)
     uses = []
     for row in rows:
         line = db.get(OrderItem, row.order_item_id)
@@ -219,12 +276,14 @@ def _source_view(db, source_type, item, parent):
                      "customer_code": line.customer_code, "quantity": row.quantity,
                      "material_part_id": row.demand.part_id if isinstance(row, MaterialProductionAllocation) else None,
                      "purpose": "material" if isinstance(row, MaterialProductionAllocation) else "product"})
-    linked_order_ids = {value for (value,) in db.query(OrderItemLink.order_id).filter(
-        getattr(OrderItemLink, SOURCE[source_type][3]) == item.id).all() if value}
+    legacy_links = _legacy_order_links(db, source_type, item, parent, has_allocations=bool(rows), unit_mismatch=unit_mismatch)
+    linked_order_ids = {link["order_id"] for link in legacy_links}
     if source_type == "handcraft":
         linked_order_ids.update(value for (value,) in
             db.query(OrderTodoBatch.order_id).join(OrderTodoBatchJewelry, OrderTodoBatchJewelry.batch_id == OrderTodoBatch.id)
             .filter(OrderTodoBatchJewelry.handcraft_jewelry_item_id == item.id).all())
+    conversions = (db.query(ProductionLinkConversion).filter_by(source_type=source_type, source_item_id=item.id)
+                   .order_by(ProductionLinkConversion.legacy_link_id).all())
     return {
         "source_type": source_type, "source_item_id": item.id, "production_order_id": parent.id,
         "supplier_name": parent.supplier_name, "status": parent.status, "archived": bool(parent.archived_at),
@@ -232,11 +291,18 @@ def _source_view(db, source_type, item, parent):
         "image": product.image if product else None,
         "input_part_id": item.part_id if source_type == "plating" else None,
         "unit": item.unit, "planned": item.qty,
-        "product_unit": product.unit if product else None, "unit_mismatch": _unit_mismatch(product, item),
-        "received": max(Decimal(0), Decimal(item.received_qty or 0) - loss_qty), "loss": loss_qty,
+        "product_unit": product.unit if product else None, "unit_mismatch": unit_mismatch,
+        "received": received, "loss": loss_qty,
+        "receipt_check": _receipt_check(
+            item, parent, rows, uses, used, received,
+            comparable=product is not None and not legacy and not unit_mismatch,
+        ),
         "risk": bool(loss_qty),
         "allocated": used, "public_unallocated": max(Decimal(0), Decimal(item.qty) - used) if not legacy else None,
         "legacy_claim": legacy, "linked_order_ids": sorted(linked_order_ids),
+        "legacy_order_links": legacy_links,
+        "legacy_conversions": [{"link_id": row.legacy_link_id, "order_id": row.order_id,
+                                 "converted_at": row.converted_at} for row in conversions],
         "allocations": uses, "revision": _revision(item, parent, rows),
     }
 
@@ -265,9 +331,12 @@ def order_production(db: Session, order_id: str):
         associated = [item_id for kind, item_id in own_ids if kind == source_type]
         # Exact old links remain visible as confirmed associations, including
         # completed history. A matching customer name alone is never a link.
-        associated.extend(item_id for (item_id,) in db.query(getattr(OrderItemLink, SOURCE[source_type][3]))
-                          .filter(OrderItemLink.order_id == order_id,
-                                  getattr(OrderItemLink, SOURCE[source_type][3]).isnot(None)).all())
+        link_field = getattr(OrderItemLink, SOURCE[source_type][3])
+        associated.extend(item_id for (item_id,) in db.query(link_field).outerjoin(OrderTodoItem)
+                          .filter(or_(OrderItemLink.order_id == order_id, OrderTodoItem.order_id == order_id),
+                                  link_field.isnot(None)).all())
+        associated.extend(item_id for (item_id,) in db.query(ProductionLinkConversion.source_item_id)
+                          .filter_by(source_type=source_type, order_id=order_id).all())
         if source_type == "handcraft":
             associated.extend(item_id for (item_id,) in
                 db.query(OrderTodoBatchJewelry.handcraft_jewelry_item_id)
@@ -321,15 +390,19 @@ def quantity_order_links(db: Session, source_type: str, item_id: int):
     return [orders[order_id] for order_id in sorted(orders)]
 
 
-def replace_order_source(db: Session, order_id: str, source_type: str, item_id: int, revision: str, allocations: list[dict]):
-    order = lock_order(db, order_id)
-    if order.status not in EDITABLE_ORDERS:
-        raise ValueError("仅待生产或生产中的订单可调整生产安排")
+def _lock_material_boms(db, order_id, allocations):
     if any(row.get("material_part_id") for row in allocations):
         from services.bom import lock_bom
         for (jewelry_id,) in db.query(OrderItem.jewelry_id).filter_by(order_id=order_id).filter(
                 OrderItem.jewelry_id.isnot(None)).distinct().order_by(OrderItem.jewelry_id):
             lock_bom(db, jewelry_id)
+
+
+def replace_order_source(db: Session, order_id: str, source_type: str, item_id: int, revision: str, allocations: list[dict]):
+    order = lock_order(db, order_id)
+    if order.status not in EDITABLE_ORDERS:
+        raise ValueError("仅待生产或生产中的订单可调整生产安排")
+    _lock_material_boms(db, order_id, allocations)
     parent, item = lock_source(db, source_type, item_id)
     if parent.archived_at or parent.status not in {"pending", "processing"}:
         raise ValueError("已完成或归档的生产单仅供追溯，不可调整安排")
@@ -410,6 +483,42 @@ def replace_order_source(db: Session, order_id: str, source_type: str, item_id: 
     return _source_view(db, source_type, item, parent)
 
 
+def convert_legacy_order_source(db, order_id, source_type, item_id, revision, allocations, link_id, actor):
+    """Replace one old claim atomically; errors leave the original link intact."""
+    if not any(row["quantity"] > 0 for row in allocations):
+        raise ValueError("请手动填写大于 0 的确认数量，不能自动沿用旧整行数量")
+    with db.begin_nested():
+        order = lock_order(db, order_id)
+        if order.status not in EDITABLE_ORDERS:
+            raise ValueError("仅待生产或生产中的订单可转换旧关联")
+        _lock_material_boms(db, order_id, allocations)
+        parent, item = lock_source(db, source_type, item_id)
+        if parent.archived_at or parent.status not in {"pending", "processing"} or item.status == "已收回":
+            raise ValueError("已结清或归档的生产单只保留历史关联")
+        rows = source_rows(db, source_type, item_id)
+        if revision != _revision(item, parent, rows) or rows:
+            raise ValueError("生产安排已变化，请刷新后重新核对保存")
+        link = (db.query(OrderItemLink).filter_by(id=link_id).populate_existing().with_for_update().first())
+        unit_mismatch = _unit_mismatch(_product(db, product_key(item, source_type)), item)
+        legacy = next((row for row in _legacy_order_links(db, source_type, item, parent, unit_mismatch=unit_mismatch)
+                       if row["link_id"] == link_id and row["order_id"] == order_id), None)
+        if link is None or legacy is None:
+            raise ValueError("旧关联不存在或不属于当前订单和产出，请刷新核对")
+        if not legacy["can_convert"]:
+            raise ValueError("此旧关联不可直接转换，请核对旧归属、产出与当前订单需求")
+        db.add(ProductionLinkConversion(
+            legacy_link_id=link.id, order_id=order_id, order_todo_item_id=link.order_todo_item_id,
+            source_type=source_type, production_order_id=parent.id, source_item_id=item_id,
+            confirmed_allocations=[{"order_item_id": row["order_item_id"],
+                                    "material_part_id": row.get("material_part_id"),
+                                    "quantity": str(row["quantity"])} for row in allocations if row["quantity"] > 0],
+            converted_by=actor,
+        ))
+        db.delete(link)
+        db.flush()
+        return replace_order_source(db, order_id, source_type, item_id, revision, allocations)
+
+
 def replace_order_sources(db, order_id, sources):
     """One atomic confirmation, with stable lock order across multiple outputs."""
     keys = [(row["source_type"], row["source_item_id"]) for row in sources]
@@ -417,11 +526,7 @@ def replace_order_sources(db, order_id, sources):
         raise ValueError("同一产出不能重复提交")
     with db.begin_nested():
         lock_order(db, order_id)
-        if any(entry.get("material_part_id") for row in sources for entry in row["allocations"]):
-            from services.bom import lock_bom
-            for (jewelry_id,) in db.query(OrderItem.jewelry_id).filter_by(order_id=order_id).filter(
-                    OrderItem.jewelry_id.isnot(None)).distinct().order_by(OrderItem.jewelry_id):
-                lock_bom(db, jewelry_id)
+        _lock_material_boms(db, order_id, (entry for row in sources for entry in row["allocations"]))
         # Resolve parent identities before locking: different outputs in one parent
         # must not cause parent locks to be taken in inconsistent order.
         def lock_key(row):

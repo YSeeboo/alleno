@@ -1,5 +1,5 @@
 """Quantity plans, deliberately separate from legacy links and stock movements."""
-from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Integer, Numeric, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint
 
 from database import Base
 from time_utils import now_beijing
@@ -25,3 +25,21 @@ class ProductionAllocation(Base):
         UniqueConstraint("order_item_id", "plating_order_item_id", name="uq_allocation_order_plating"),
         UniqueConstraint("order_item_id", "handcraft_jewelry_item_id", name="uq_allocation_order_handcraft"),
     )
+
+
+class ProductionLinkConversion(Base):
+    """Audit of a manually confirmed conversion, independent of later edits/deletions."""
+    __tablename__ = "production_link_conversion"
+
+    legacy_link_id = Column(Integer, primary_key=True, autoincrement=False)
+    order_id = Column(String, nullable=False)
+    order_todo_item_id = Column(Integer, nullable=True)
+    source_type = Column(String, nullable=False)
+    production_order_id = Column(String, nullable=False)
+    source_item_id = Column(Integer, nullable=False)
+    confirmed_allocations = Column(JSON, nullable=False)
+    converted_by = Column(String, nullable=False)
+    converted_at = Column(DateTime, nullable=False, default=now_beijing)
+
+    __table_args__ = (Index("ix_link_conversion_source", "source_type", "source_item_id"),
+                      Index("ix_link_conversion_order", "order_id", "source_type"))

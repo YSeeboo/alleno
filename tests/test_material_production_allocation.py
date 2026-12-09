@@ -105,6 +105,20 @@ def test_direct_and_material_purposes_share_physical_capacity_and_revision(db, m
     assert db.get(Order, "OR-0015").status == "生产中"
 
 
+def test_receipt_check_combines_bom_and_direct_shares_of_a_single_order(db, material):
+    f = material
+    save(db, f, [entry(db, f["a"], 15), entry(db, f["direct"], 5, None)])
+    db.get(HandcraftOrder, "HC-A").status = "completed"
+    f["output"].received_qty = 17
+    db.flush()
+    check = source(db, f)["receipt_check"]
+    assert check == {"pending_receipt": None, "production_shortfall": 23, "customer_shortfall": 3,
+                     "customer_order_count": 1}
+    db.query(Demand).one().unit = "米"
+    db.flush()
+    assert source(db, f)["receipt_check"] == {**check, "customer_shortfall": None}
+
+
 def test_demand_limit_is_per_exact_line_across_handcraft_and_plating(db, material):
     f = material
     save(db, f, [entry(db, f["a"], 15)])

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' data:; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <title>新建手工单 · 交互设计 Demo · ALLENOP</title>
+  <link rel="icon" href="../../favicon-white.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到新建手工单</a>
+  <aside class="sidebar" aria-label="应用导航示意">
+    <div class="brand"><span class="brand-mark">a.</span> ALLENOP</div>
+    <p class="nav-caption">工作台</p>
+    <div class="nav-item"><span>▦</span>进度看板</div><div class="nav-item"><span>◷</span>仪表盘</div>
+    <p class="nav-caption">商品</p><div class="nav-item"><span>◇</span>配件管理</div><div class="nav-item"><span>♧</span>饰品管理</div><div class="nav-item"><span>▧</span>结构与搭配</div>
+    <p class="nav-caption">生产</p><div class="nav-item"><span>▤</span>订单管理</div><div class="nav-item"><span>▱</span>配件采购</div><div class="nav-item"><span>◈</span>电镀管理</div><div class="nav-item active"><span>♧</span>手工管理<i></i></div><div class="nav-item"><span>▥</span>货物分拣</div>
+    <div class="sidebar-foot"><span class="avatar">A</span><div>设计预览<small>导航仅作位置示意</small></div></div>
+  </aside>
+  <div class="shell">
+    <div class="demo-bar"><span><i></i> 交互 Demo <b>虚构数据 · 不连接业务接口</b></span><button id="reset">重置演示 ↺</button></div>
+    <main id="main">
+      <div class="breadcrumb">生产管理 <span>/</span> 手工管理 <span>/</span> 新建</div>
+      <header class="page-head"><div><div class="eyebrow">HANDCRAFT / CREATE</div><h1>新建手工单 <span class="status-pill"><i></i> 草稿</span></h1><p>先选好要做的产出，再核对交给商家的材料。</p></div><button class="button quiet" id="design-note">ⓘ 设计说明</button></header>
+      <div class="scenes" role="group" aria-label="演示场景"><span>试试看</span><button data-scene="regular" aria-pressed="true">多款制作</button><button data-scene="manual" aria-pressed="false">材料手动调整</button><button data-scene="empty" aria-pressed="false">从空白开始</button></div>
+      <div class="page-layout">
+        <div class="main-column">
+          <section class="panel info-panel" aria-labelledby="info-title">
+            <header class="section-head"><h2 id="info-title"><span class="step">01</span> 制作信息</h2><span class="muted">先确定交给谁做</span></header>
+            <div class="info-grid"><label class="field"><span>手工商家 <em>*</em></span><select id="supplier"><option value="">选择手工商家</option><option>阿芳手工坊</option><option>小林工作室</option></select></label><label class="field"><span>创建日期 <small>选填</small></span><input type="date" id="date" aria-describedby="date-hint"></label><label class="field note-field"><span>本单备注 <small>选填</small></span><input id="note" placeholder="例如：本周优先制作，按款分袋" maxlength="200"></label></div>
+            <div class="creation-modes" role="group" aria-label="制作单处理方式"><label class="mode-card"><input type="radio" name="mode" value="new" checked><span><strong>新建独立手工单 <b>默认</b></strong><small>每次制作单独记录，不自动合单</small></span></label><label class="mode-card"><input type="radio" name="mode" value="append"><span><strong>追加已有手工单</strong><small>仅可追加同商家、待发出的单据</small></span></label></div>
+            <div id="append-field" hidden><label class="field"><span>明确选择追加单据 <em>*</em></span><select id="target"><option value="">先选择手工商家</option></select></label><p class="helper">追加会沿用原单日期，不代表已发出，也不改变库存。</p></div><p id="date-hint" class="helper">日期留空使用当前时间。新建后先保存为「待发出」，不会立即扣减库存。</p>
+          </section>
+          <section class="panel outputs-panel" aria-labelledby="outputs-title">
+            <header class="section-head"><div><h2 id="outputs-title"><span class="step">02</span> 预期产出 <span id="output-count" class="count">0 款</span></h2><p>像详情页一样批量选品，数量一次填好。</p></div><button class="button primary" id="add-outputs">＋ 批量选择产出</button></header>
+            <div class="output-table-head"><span>产出商品</span><span>预期数量 / 单位</span><span></span></div><div id="outputs"></div>
+            <footer class="output-footer"><span>支持饰品与组合配件</span><span>改变数量后，自动用料随 BOM 联动</span></footer>
+          </section>
+          <section class="panel materials-panel" aria-labelledby="materials-title">
+            <header class="section-head"><div><h2 id="materials-title"><span class="step">03</span> 发出材料 <span id="material-count" class="count"></span></h2><p>按产出展开 BOM，最终以「实际发出」为准。</p></div><button class="button" id="add-extra">＋ 补充材料</button></header>
+            <div class="material-notice"><span>↳</span><p>自动用料随产出数量变化；<strong>手动调整的数量会保留</strong>，不会被覆盖。建议数量含备料余量，仅作参考。</p></div>
+            <div id="materials"></div><div id="extras"></div>
+          </section>
+          <p class="safe-note"><span>ⓘ</span> 这里只安排制作与发料，不代表客户预留、实际回收或已出货。</p>
+        </div>
+        <aside class="summary-column" aria-label="本次制作核对">
+          <section class="panel summary-panel"><div class="summary-eyebrow">PRODUCTION SUMMARY</div><h2>本次制作</h2><div id="summary-supplier" class="summary-supplier"></div><div id="summary-mode" class="summary-mode"></div><div class="summary-section-title"><span>预期产出</span><span id="summary-kinds"></span></div><div id="summary-outputs"></div><div id="summary-quantities" class="quantity-chips"></div><div class="summary-materials"><div class="summary-section-title"><span>实际发出材料</span><span id="summary-material-kinds"></span></div><div id="summary-materials" class="material-totals"></div><p id="manual-caption" class="helper"></p></div><div id="summary-warning" class="summary-warning" hidden></div><button id="review" class="button primary review-button">核对制作单 <span>→</span></button><p class="demo-submit-note">Demo 仅预览，不会创建真实单据</p></section>
+          <div class="next-step"><span>✓</span><div><strong>先存草稿，再确认发出</strong><p>正式流程中，材料核对完成后，在详情页单独执行发出。</p></div></div>
+        </aside>
+      </div>
+      <footer class="page-foot"><span>ALLENOP <i>/</i> 每一份制作，都清楚交接</span><span>DESIGN PREVIEW · 2026.11</span></footer>
+    </main>
+  </div>
+  <div class="mobile-bar"><div><span id="mobile-caption"></span><strong id="mobile-quantity"></strong></div><button id="mobile-review" class="button primary">核对制作单 →</button></div>
+  <dialog id="picker" aria-labelledby="picker-title" data-tab="catalog">
+    <header class="dialog-head"><div><div class="eyebrow">BATCH SELECT</div><h2 id="picker-title">批量选择产出</h2><p>从商品库勾选，在待选清单中完善数量，一次加入制作单。</p></div><button class="icon-button" data-close="picker" aria-label="关闭选择产出">×</button></header>
+    <div class="picker-mobile-tabs"><button data-picker-tab="catalog" aria-pressed="true">商品库</button><button data-picker-tab="drafts" aria-pressed="false">已选清单 <span id="mobile-draft-count">0</span></button></div>
+    <div class="picker-split"><section class="catalog-panel" aria-label="产出商品库"><div class="catalog-search"><span>⌕</span><input type="search" id="catalog-search" placeholder="搜索商品名称 / 编号" aria-label="搜索产出商品"></div><div class="catalog-toolbar"><div class="segments" role="group" aria-label="产出类型"><button data-kind="all" aria-pressed="true">全部</button><button data-kind="jewelry" aria-pressed="false">饰品</button><button data-kind="part" aria-pressed="false">组合配件</button></div><label class="check-label"><input type="checkbox" id="selected-only">只看已选</label></div><div class="catalog-meta"><label class="check-label"><input type="checkbox" id="select-filtered">全选当前筛选</label><span id="catalog-count"></span></div><div id="catalog" class="catalog-scroll"></div></section>
+    <section class="draft-panel" aria-label="产出待选清单"><header class="draft-head"><strong>本次产出清单 <span id="draft-count" class="count"></span></strong><button id="clear-drafts" class="text-button">清除新增</button></header><div class="batch-toolbar"><label for="batch-qty">统一数量</label><input id="batch-qty" type="number" min="1" step="1" placeholder="如 100"><button class="text-button" id="apply-qty">应用到已选</button></div><div id="drafts" class="draft-scroll"></div></section></div>
+    <div id="picker-error" class="inline-error" role="alert" hidden></div><footer class="dialog-footer"><span id="picker-caption"></span><div><button class="button" data-close="picker">取消</button><button class="button primary" id="confirm-outputs">加入制作清单</button></div></footer>
+  </dialog>
+  <dialog id="material-picker" class="small-dialog" aria-labelledby="material-picker-title"><header class="dialog-head"><div><div class="eyebrow">EXTRA MATERIAL</div><h2 id="material-picker-title">补充发出材料</h2><p>包装或临时补充材料，不会修改商品 BOM。</p></div><button class="icon-button" data-close="material-picker" aria-label="关闭补充材料">×</button></header><form id="material-form"><div class="small-dialog-body"><label class="field"><span>配件</span><select id="extra-part"></select></label><div class="two-fields"><label class="field"><span>实际发出数量</span><input type="number" id="extra-qty" min="0.0001" step="0.0001" required></label><label class="field"><span>单位</span><input id="extra-unit" readonly></label></div><p class="helper">补充材料独立列示，不与各产出的来源明细合并。</p><div id="extra-error" class="inline-error" role="alert" hidden></div></div><footer class="dialog-footer"><span>仅加入当前草稿</span><div><button type="button" class="button" data-close="material-picker">取消</button><button class="button primary" type="submit">加入材料</button></div></footer></form></dialog>
+  <dialog id="review-dialog" class="review-dialog" aria-labelledby="review-title"></dialog>
+  <dialog id="remove-dialog" class="small-dialog" aria-labelledby="remove-title"><header class="dialog-head"><div><h2 id="remove-title">移除这款产出？</h2><p>关联的 BOM 发料及手动调整将一起移除，其他产出不受影响。</p></div></header><footer class="dialog-footer"><button class="button" data-close="remove-dialog">保留</button><button class="button danger" id="confirm-remove">确认移除</button></footer></dialog>
+  <dialog id="design-dialog" class="small-dialog" aria-labelledby="design-title"><header class="dialog-head"><div><div class="eyebrow">DESIGN NOTES</div><h2 id="design-title">本次设计重点</h2></div><button class="icon-button" data-close="design-dialog" aria-label="关闭设计说明">×</button></header><div class="small-dialog-body design-notes"><p><b>01 / 选品更集中</b>参考详情页添加产出：多选商品、统一数量、逐项调整，取消不影响主单。</p><p><b>02 / 发料有来源</b>按产出展开 BOM；自动数量联动，手动数量保留。补充材料单独列示。</p><p><b>03 / 提交前再核对</b>不同单位分别汇总；新建与追加明确分开，不自动合单、不在新建时扣库存。</p><p class="helper">所有样例均为虚构，仅保存在本页内存；刷新恢复初始演示。无接口、无数据写入。</p></div></dialog>
+  <div id="toast" role="status" hidden></div>
+  <noscript>请启用 JavaScript 查看 Demo。本页不连接业务接口。</noscript>
+</body>
+</html>

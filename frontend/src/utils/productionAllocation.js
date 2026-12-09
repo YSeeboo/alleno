@@ -8,9 +8,42 @@ export const allocationMatchesLine = (row, line) => row.order_item_id === (line.
 export const ownQuantity = (source, orderId) => (source.allocations || [])
   .filter(row => row.order_id === orderId).reduce((sum, row) => sum + Number(row.quantity), 0)
 
+export function receiptCheckNotices(source, orderId) {
+  const check = source.receipt_check
+  if (!check) return []
+  const notices = []
+  const qty = value => `${Number(value)}${source.unit ? ` ${source.unit}` : ''}`
+  if (Number(check.pending_receipt) > 0) {
+    notices.push({ text: `待回收 ${qty(check.pending_receipt)}`, warning: false })
+  } else if (check.pending_receipt != null && Number(source.loss) > 0) {
+    notices.push({ text: '有损耗，待加工单结清', warning: false })
+  }
+  const short = Number(check.production_shortfall) > 0
+  if (short) notices.push({ text: `已结清 · 整条少收 ${qty(check.production_shortfall)}`, warning: true })
+  if (Number(check.customer_shortfall) > 0) {
+    const ownOnly = check.customer_order_count === 1 && ownQuantity(source, orderId) > 0
+    notices.push({ warning: true, text: ownOnly ? `本单从此来源少 ${qty(check.customer_shortfall)}，请核对备货`
+      : check.customer_order_count > 1 ? `全部客户安排合计差 ${qty(check.customer_shortfall)}，待人工核对归属`
+        : `客户安排差 ${qty(check.customer_shortfall)}，未计为本单缺口` })
+  } else if (short && check.customer_shortfall == null) {
+    notices.push({ text: '客户安排暂无法比较，请先核对归属或单位', warning: true })
+  } else if (short && check.customer_order_count > 0) {
+    notices.push({ text: '实收数量仍够覆盖已安排的客户份额', warning: false })
+  }
+  return notices
+}
+
+export function orderShareRows(allocations = []) {
+  const totals = new Map()
+  for (const row of allocations) {
+    totals.set(row.order_id, (totals.get(row.order_id) || 0) + Math.round(Number(row.quantity) * 10000))
+  }
+  return Array.from(totals, ([orderId, qty]) => ({ orderId, quantity: qty / 10000 }))
+}
+
 export const associatedSources = (sources, type, orderId) => sources.filter(source =>
   source.source_type === type && (type !== 'handcraft' || ownQuantity(source, orderId) > 0 ||
-    (source.linked_order_ids || []).includes(orderId)))
+    (source.linked_order_ids || []).includes(orderId) || source.legacy_conversions?.some(row => row.order_id === orderId)))
 
 export const handcraftLinkSources = sources => sources.filter(source =>
   source.source_type === 'handcraft' && !source.archived && ['pending', 'processing'].includes(source.status))
