@@ -71,9 +71,15 @@
 .order-management .om-entry-table th { padding: 12px 10px; background: #FAFBFB; color: #8B9096; font-size: 10px; font-weight: 500; white-space: nowrap; }
 .order-management .om-entry-table td { padding: 16px 10px; border-color: #ECEDEF; }
 .order-management .om-entry-table .om-line-index { padding-left: 15px; font-size: 10px; color: #B0BAB4; }
-.order-management .om-entry-product { display: flex; align-items: center; gap: 9px; width: 200px; }
+.order-management .om-entry-product { display: flex; align-items: center; gap: 9px; min-width: 260px; }
 .order-management .om-entry-product > div { min-width: 0; flex: 1; }
-.order-management .om-selected-product { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Let the selected label size the control while sharing its space with the search input. */
+.order-management .om-entry-product .n-base-selection-label { display: grid; grid-template-columns: minmax(0, 1fr); height: auto; min-height: var(--n-height); }
+.order-management .om-entry-product .n-base-selection-input,
+.order-management .om-entry-product .n-base-selection-label__render-label { grid-area: 1 / 1; }
+.order-management .om-entry-product .n-base-selection-label__render-label { position: static; align-self: stretch; padding-block: 5px; }
+.order-management .om-selected-product,
+.om-entry-product-menu .n-base-select-option .n-base-select-option__content { white-space: normal; overflow-wrap: anywhere; }
 .order-management .om-entry-product img, .order-management .om-product-placeholder { width: 36px; height: 40px; border-radius: 5px; border: 1px solid #EDF0EC; background: #F7F8F5; object-fit: cover; flex-shrink: 0; }
 .order-management .om-product-placeholder { display: grid; place-items: center; color: #99A89D; font-size: 10px; }
 .order-management .om-entry-table .n-base-selection-label, .order-management .om-entry-table .n-input { font-size: 11px; }
@@ -142,5 +148,5 @@
   .order-management .om-section-head .om-actions { gap: 10px; }
   .order-management .om-entry-table th:nth-child(2), .order-management .om-entry-table td:nth-child(2) { position: sticky; left: 0; z-index: 1; background: #fff; border-right: 1px solid #ECEDEF; }
   .order-management .om-entry-table th:nth-child(2) { background: #FAFBFB; }
-  .order-management .om-entry-product { width: 210px; }
+  .order-management .om-entry-product { min-width: 0; width: 210px; }
 }

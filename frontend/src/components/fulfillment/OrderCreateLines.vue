@@ -6,7 +6,28 @@
         <n-table :bordered="false" class="om-entry-table"><thead><tr><th>#</th><th>商品</th><th>订购数量</th><th>单价</th><th class="om-num">小计</th><th>明细备注</th><th>操作</th></tr></thead><tbody>
           <tr v-for="(item, index) in items" :key="item.key" :data-line-key="item.key">
             <td class="om-line-index">{{ String(index + 1).padStart(2, '0') }}</td>
-            <td><div class="om-entry-product"><img v-if="catalog[item[idField]]?.image" :src="catalog[item[idField]].image" alt=""><span v-else class="om-product-placeholder">{{ label }}</span><div><n-select v-model:value="item[idField]" :options="options" :render-label="renderOptionWithImage" :render-tag="renderSelectedProduct" filterable clearable :disabled="disabled" :placeholder="`选择${label}`" :aria-label="`第 ${index + 1} 行${label}`" @update:value="value => $emit('select', item, value)" /><small class="om-subtext">{{ item[idField] || '选择商品后带入参考单价' }}</small></div></div></td>
+            <td>
+              <div class="om-entry-product">
+                <img v-if="catalog[item[idField]]?.image" :src="catalog[item[idField]].image" alt="">
+                <span v-else class="om-product-placeholder">{{ label }}</span>
+                <div>
+                  <n-select
+                    v-model:value="item[idField]"
+                    :options="options"
+                    :render-label="renderOptionWithImage"
+                    :render-tag="renderSelectedProduct"
+                    :menu-props="{ class: 'om-entry-product-menu' }"
+                    filterable
+                    clearable
+                    :disabled="disabled"
+                    :placeholder="`选择${label}`"
+                    :aria-label="`第 ${index + 1} 行${label}`"
+                    @update:value="value => $emit('select', item, value)"
+                  />
+                  <small class="om-subtext">{{ item[idField] || '选择商品后带入参考单价' }}</small>
+                </div>
+              </div>
+            </td>
             <td><div class="om-quantity"><n-input-number v-model:value="item.quantity" :min="1" :show-button="false" :disabled="disabled" placeholder="数量" :input-props="{ 'aria-label': `第 ${index + 1} 行${label}数量` }" /><span>{{ catalog[item[idField]]?.unit || '—' }}</span></div></td>
             <td><n-input-number v-model:value="item.unit_price" :min="0" :precision="7" :format="fmtPrice" :parse="parseNum" :show-button="false" :disabled="disabled" placeholder="单价" :input-props="{ 'aria-label': `第 ${index + 1} 行${label}单价` }" /></td>
             <td class="om-num om-line-total">{{ lineAmount(item) }}</td>
