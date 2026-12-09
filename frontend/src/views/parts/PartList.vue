@@ -355,7 +355,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, watch, h } from 'vue'
+import { ref, reactive, computed, onDeactivated, onMounted, onUnmounted, watch, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage, useDialog } from 'naive-ui'
 import { useIsMobile } from '@/composables/useIsMobile'
@@ -373,6 +373,7 @@ import PartGroupToggle from '@/components/PartGroupToggle.vue'
 import { pushBatch } from '@/utils/recentImports'
 import { useAuthStore } from '@/stores/auth'
 import { usePartCategories } from '@/composables/usePartCategories'
+import { useRetainedList } from '@/composables/useRetainedList'
 
 const router = useRouter()
 const message = useMessage()
@@ -612,9 +613,9 @@ const loadAllPartsForSelect = async () => {
 }
 
 let loadRevision = 0
-const load = async () => {
+const load = async (background = false) => {
   const revision = ++loadRevision
-  loading.value = true
+  if (!background) loading.value = true
   try {
     const params = {}
     if (searchName.value) params.name = searchName.value
@@ -1003,9 +1004,21 @@ const tableColumns = computed(() => batchMode.value ? [{ type: 'selection' }, ..
 
 onMounted(() => {
   loadAllPartsForSelect()
-  load()
   getColorVariants().then(r => { colorVariants.value = r.data })
 })
+useRetainedList('PartList', (background) => {
+  if (background) loadAllPartsForSelect()
+  return load(background)
+})
+onDeactivated(() => {
+  showBatchCategory.value = false
+  showModal.value = false
+  showImageModal.value = false
+  showStockModal.value = false
+  showImportModal.value = false
+  showBatchImageUpload.value = false
+})
+onUnmounted(() => clearTimeout(_searchTimer))
 </script>
 
 <style scoped>

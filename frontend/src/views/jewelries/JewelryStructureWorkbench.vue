@@ -684,6 +684,7 @@ import { listParts } from '@/api/parts'
 import * as api from '@/api/jewelryStructures'
 import { useAuthStore } from '@/stores/auth'
 import { useIsMobile } from '@/composables/useIsMobile'
+import { invalidateRetainedList } from '@/composables/useRetainedList'
 import { renderImageThumb, renderOptionWithImage } from '@/utils/ui'
 import { jewelryCategoryEditOptions, jewelryUnitOptions as unitOptions, isJewelryType } from '@/utils/jewelryOptions'
 
@@ -1367,6 +1368,7 @@ async function confirmBatch() {
   submitting.value = true
   try {
     const { data } = await api.confirmStructureBatch(pendingConfirm.value)
+    invalidateRetainedList('JewelryList')
     pendingConfirm.value = null
     clearPendingStorage()
     previewVisible.value = false

@@ -133,6 +133,7 @@ import { useIsMobile } from '@/composables/useIsMobile'
 import { useAuthStore } from '@/stores/auth'
 import { handcraftOutputLocation } from '@/utils/handcraftOutput'
 import { getJewelry, updateJewelry, updateJewelryStatus } from '@/api/jewelries'
+import { invalidateRetainedList } from '@/composables/useRetainedList'
 import { getBom, setBom, deleteBom, copyBomItems } from '@/api/bom'
 import { getStock, getStockLog } from '@/api/inventory'
 import { listParts } from '@/api/parts'
@@ -243,6 +244,7 @@ async function mutate(action, success, afterSave = () => {}) {
   busy.value = true
   try {
     await action()
+    invalidateRetainedList('JewelryList')
     if (current !== epoch) return false
     afterSave()
     const refreshed = await loadPage()
@@ -304,6 +306,7 @@ async function saveCopy(payload, previewSkipped) {
     let result
     try {
       const { data } = await copyBomItems(id, payload)
+      if (data.added_part_ids.length) invalidateRetainedList('JewelryList')
       result = data
     } catch (error) {
       if (current !== epoch) return

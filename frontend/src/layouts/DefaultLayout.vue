@@ -51,14 +51,18 @@
       </div>
     </n-layout-sider>
 
-    <n-layout-content :content-style="`padding: ${isMobile ? '16px' : '28px'}; overflow-y: auto;`">
-      <router-view />
+    <n-layout-content ref="pageContent" content-class="page-scroll" :content-style="`padding: ${isMobile ? '16px' : '28px'}; overflow-y: auto;`">
+      <router-view v-slot="{ Component }">
+        <keep-alive :include="route.meta.retainedList || []">
+          <component :is="Component" />
+        </keep-alive>
+      </router-view>
     </n-layout-content>
   </n-layout>
 </template>
 
 <script setup>
-import { ref, computed, h, watch } from 'vue'
+import { ref, computed, h, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NLayout, NLayoutSider, NLayoutContent, NMenu } from 'naive-ui'
 import { useIsMobile } from '@/composables/useIsMobile'
@@ -84,6 +88,25 @@ const route = useRoute()
 const collapsed = ref(false)
 const authStore = useAuthStore()
 const { isMobile } = useIsMobile()
+const pageContent = ref(null)
+let listScrollTop = 0
+
+watch(() => route.matched.at(-1), async (to, from, onCleanup) => {
+  const list = to?.meta.retainedList
+  const previousList = from?.meta.retainedList
+  if (list !== previousList) {
+    listScrollTop = 0
+  } else if (list && from.name === list) {
+    // Read before the list is moved out of the shared scroll container.
+    listScrollTop = pageContent.value?.$el.querySelector('.page-scroll')?.scrollTop ?? 0
+  }
+  if (!list) return
+
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  await nextTick()
+  if (!cancelled) pageContent.value?.scrollTo({ top: to.name === list ? listScrollTop : 0 })
+})
 
 watch(isMobile, (mobile) => {
   collapsed.value = mobile

@@ -431,6 +431,7 @@ import {
 import { getStock, getStockLog, batchGetStock } from '@/api/inventory'
 import { fmtMoney, fmtPrice, parseNum, renderNamedImage, renderOptionWithImage } from '@/utils/ui'
 import ImageUploadModal from '@/components/ImageUploadModal.vue'
+import { invalidateRetainedList } from '@/composables/useRetainedList'
 
 const route = useRoute()
 const router = useRouter()
@@ -579,6 +580,7 @@ async function submitBatch() {
   batchSubmitting.value = true
   try {
     await setPartBomBatch(partId.value, staged.value.map(s => ({ child_part_id: s.child_part_id, qty_per_unit: s.qty_per_unit })))
+    invalidateRetainedList('PartList')
     message.success(`已添加 ${staged.value.length} 项`)
     staged.value = []
     await loadPartBom()
@@ -609,6 +611,7 @@ const saveBomQty = async (row) => {
     child_part_id: row.child_part_id,
     qty_per_unit: row.editQty,
   })
+  invalidateRetainedList('PartList')
   message.success('已更新')
   row.qty_per_unit = row.editQty
   row.editQty = null
@@ -616,6 +619,7 @@ const saveBomQty = async (row) => {
 
 const doDeletePartBom = async (row) => {
   await deletePartBom(row.id)
+  invalidateRetainedList('PartList')
   message.success('已删除')
   await loadPartBom()
 }
@@ -700,9 +704,13 @@ async function saveBasicInfo() {
     if (editingIsVariant.value) {
       delete data.color
     }
-    if (Object.keys(data).length) await updatePart(id, data)
+    if (Object.keys(data).length) {
+      await updatePart(id, data)
+      invalidateRetainedList('PartList')
+    }
     if (costUpdates.length) {
       await batchUpdatePartCosts({ updates: costUpdates })
+      invalidateRetainedList('PartList')
     }
     message.success('已保存')
     const { data: fresh } = await getPart(id)

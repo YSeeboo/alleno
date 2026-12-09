@@ -34,7 +34,7 @@
         clearable
         placeholder="筛选状态"
         :style="{ width: isMobile ? '100%' : '130px' }"
-        @update:value="load"
+        @update:value="load()"
       />
     </div>
 
@@ -140,10 +140,11 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, h } from 'vue'
+import { ref, reactive, computed, onDeactivated, onUnmounted, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage, useDialog } from 'naive-ui'
 import { useIsMobile } from '@/composables/useIsMobile'
+import { invalidateRetainedList, useRetainedList } from '@/composables/useRetainedList'
 import {
   NSpace, NButton, NSelect, NInput, NInputNumber, NForm, NFormItem,
   NModal, NDataTable, NSpin, NEmpty, NImage, NDropdown, NAlert, NTooltip,
@@ -303,20 +304,27 @@ const currentUploadItemId = ref(null)
 const copySourceId = ref(null)
 const copySourceName = ref('')
 
-const load = async () => {
-  loading.value = true
+let loadRevision = 0
+const load = async (background = false) => {
+  const revision = ++loadRevision
+  const category = filterCategory.value
+  if (!background) loading.value = true
   try {
     const params = {}
     if (searchName.value) params.name = searchName.value
     if (filterStatus.value) params.status = filterStatus.value
-    if (filterCategory.value && filterCategory.value !== '__pending__') params.category = filterCategory.value
+    if (category && category !== '__pending__') params.category = category
     const { data: jewelries } = await listJewelries(params)
+    if (revision !== loadRevision) return
     const stockMap = jewelries.length
       ? (await batchGetStock('jewelry', jewelries.map((j) => j.id))).data : {}
+    if (revision !== loadRevision) return
     let mapped = jewelries.map((j) => ({ ...j, stock: stockMap[j.id] ?? 0 }))
-    if (filterCategory.value === '__pending__') mapped = mapped.filter((j) => !isJewelryType(j.category))
+    if (category === '__pending__') mapped = mapped.filter((j) => !isJewelryType(j.category))
     rows.value = mapped
-  } finally { loading.value = false }
+  } finally {
+    if (revision === loadRevision) loading.value = false
+  }
 }
 
 let _searchTimer = null
@@ -419,7 +427,11 @@ const save = async () => {
       copySourceId.value = null
       copySourceName.value = ''
       showModal.value = false
-      router.push(`/jewelries/${newJewelry.id}`)
+      try {
+        await router.push(`/jewelries/${newJewelry.id}`)
+      } finally {
+        invalidateRetainedList('JewelryList')
+      }
     } else {
       await createJewelry(form)
       message.success('保存成功')
@@ -569,7 +581,13 @@ const columns = [
   },
 ]
 
-onMounted(load)
+useRetainedList('JewelryList', load)
+onDeactivated(() => {
+  showModal.value = false
+  showSiblingModal.value = false
+  showImageModal.value = false
+})
+onUnmounted(() => clearTimeout(_searchTimer))
 </script>
 
 <style scoped>
