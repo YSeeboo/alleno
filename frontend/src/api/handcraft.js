@@ -27,6 +27,8 @@ export const downloadHandcraftPdf = (id) =>
 export const addHandcraftPart = (id, data) => api.post(`/handcraft/${id}/parts`, data)
 export const updateHandcraftPart = (id, itemId, data) => api.put(`/handcraft/${id}/parts/${itemId}`, data)
 export const deleteHandcraftPart = (id, itemId) => api.delete(`/handcraft/${id}/parts/${itemId}`)
+export const deleteHandcraftParts = (id, itemIds) =>
+  api.post(`/handcraft/${id}/parts/batch-delete`, { item_ids: itemIds }, { _silentError: true })
 export const addHandcraftJewelry = (id, data) => api.post(`/handcraft/${id}/jewelries`, data)
 export const updateHandcraftJewelry = (id, itemId, data) => api.put(`/handcraft/${id}/jewelries/${itemId}`, data)
 export const deleteHandcraftJewelry = (id, itemId) => api.delete(`/handcraft/${id}/jewelries/${itemId}`)

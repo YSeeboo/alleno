@@ -23,6 +23,8 @@ export const downloadPlatingPdf = (id) =>
 export const addPlatingItem = (id, data) => api.post(`/plating/${id}/items`, data)
 export const updatePlatingItem = (id, itemId, data) => api.put(`/plating/${id}/items/${itemId}`, data)
 export const deletePlatingItem = (id, itemId) => api.delete(`/plating/${id}/items/${itemId}`)
+export const deletePlatingItems = (id, itemIds) =>
+  api.post(`/plating/${id}/items/batch-delete`, { item_ids: itemIds }, { _silentError: true })
 export const updatePlatingOrder = (id, data) => api.patch(`/plating/${id}`, data)
 export const updatePlatingStatus = (id, status) => api.patch(`/plating/${id}/status`, { status })
 export const updatePlatingDeliveryImages = (id, deliveryImages) =>

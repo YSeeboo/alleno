@@ -111,11 +111,16 @@
             <div class="pd-section-title"><h3 id="plating-items-title">电镀明细</h3><span class="pd-count">{{ items.length }} 项</span></div>
             <n-space size="small" align="center">
               <span class="pd-hint">{{ order.archived_at ? '历史归档 · 明细只读' : isPending() ? '点击对应内容直接修改，回车或点击空白处保存' : '配件与数量在发出后锁定' }}</span>
+              <n-button
+                v-if="isPending() && items.length > 1"
+                size="small" type="error" secondary :loading="deletingItems"
+                :disabled="!checkedItems.length || sending" @click="confirmDeleteItems"
+              >批量删除{{ checkedItems.length ? `（${checkedItems.length}）` : '' }}</n-button>
               <n-button v-if="items.length && canAllocate" size="small" @click="openAllocation()">批量分配给订单</n-button>
               <n-button v-if="isPending()" type="primary" size="small" secondary @click="openAddModal">+ 添加配件</n-button>
             </n-space>
           </div>
-          <n-data-table v-if="items.length" class="pd-table" :columns="itemColumns" :data="items" :bordered="false" :row-key="(r) => r.id" :scroll-x="1880" />
+          <n-data-table v-if="items.length" v-model:checked-row-keys="checkedItemIds" class="pd-table" :columns="itemTableColumns" :data="items" :bordered="false" :row-key="(r) => r.id" :scroll-x="isPending() && items.length > 1 ? 1920 : 1880" />
           <n-empty v-else description="暂无明细" style="padding: 24px;" />
           <p class="pd-table-note">实收不含损耗；未收回 = 发出 − 实收 − 已确认损耗。不同单位不合计，可直接点击对应内容修改。</p>
         </section>
@@ -220,7 +225,7 @@
       <floating-action-button v-if="order.status !== 'pending'" @click="showReceiptList = true">查看回收单</floating-action-button>
       <floating-action-button variant="excel" :loading="downloadingExcel" @click="doDownloadExcel">导出Excel</floating-action-button>
       <floating-action-button variant="pdf" :loading="downloadingPdf" @click="doDownloadPdf">导出PDF</floating-action-button>
-      <floating-action-button v-if="isPending()" variant="primary" :loading="sending" @click="doSend">确认发出</floating-action-button>
+      <floating-action-button v-if="isPending()" variant="primary" :loading="sending" :disabled="deletingItems" @click="doSend">确认发出</floating-action-button>
       <floating-action-button v-else-if="['processing', 'completed'].includes(order.status) && !order.archived_at" variant="primary" :disabled="!linkableItems.length" @click="chooseReceiptItem">关联回收单</floating-action-button>
     </floating-action-bar>
 
@@ -368,6 +373,7 @@ import { useMessage, useDialog } from 'naive-ui'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { useSummaryReturn } from '@/composables/useSummaryReturn'
 import { useSendWithStockSupplement } from '@/composables/useSendWithStockSupplement'
+import { useDispatchBatchDelete } from '@/composables/useDispatchBatchDelete'
 import {
   NSpin, NDataTable,
   NSpace, NButton, NEmpty, NModal, NForm, NFormItem,
@@ -378,7 +384,7 @@ import { tsToDateStr, isoToTs } from '@/utils/date'
 import { CreateOutline } from '@vicons/ionicons5'
 import {
   getPlating, getPlatingItems, sendPlating, supplementAndSendPlating,
-  updatePlatingItem, deletePlatingItem,
+  updatePlatingItem, deletePlatingItem, deletePlatingItems,
   updatePlatingDeliveryImages, updatePlatingOrder,
   downloadPlatingExcel, downloadPlatingPdf,
   getPlatingReceiptLinks, getAvailableReceipts, linkPlatingItemToReceipt,
@@ -1209,6 +1215,16 @@ const doUnlinkReceipt = (itemId, link) => {
 const { productionUses, allocationDialog, canAllocate, openAllocation, refreshAllocations, finishAllocation, renderAllocationCell } =
   useProductionAllocations('plating', order, message)
 
+const deleteBlockedRows = computed(() => new Map((productionUses.value?.sources || [])
+  .filter(source => source.legacy_claim || source.allocations?.length)
+  .map(source => [source.source_item_id, source.legacy_claim
+    ? '已有订单关联，请先在订单详情解除关联' : '已有生产或备料安排，请先在订单详情取消安排'])))
+const itemDeleteBlockReason = row => deleteBlockedRows.value.get(row.id) || ''
+const { checkedItemIds, checkedItems, deletingItems, selectionColumn, confirmDeleteItems } = useDispatchBatchDelete({
+  order, items, isPending, sending, getBlockReason: itemDeleteBlockReason,
+  remove: deletePlatingItems, refresh: loadData,
+})
+
 async function onProductionLinked() {
   finishAllocation()
   await refreshAllocations()
@@ -1400,17 +1416,17 @@ const editableColumns = [
     render: (row) => {
       if (order.value?.archived_at) return '历史归档（只读）'
       const pending = isPending()
+      const deleteBlockReason = pending ? itemDeleteBlockReason(row) : '当前单子进行中/已完成，不允许删除'
       const btns = []
 
-      if (pending) {
+      if (!deleteBlockReason) {
         btns.push(h(NButton, {
           size: 'small',
           type: 'error',
+          disabled: deletingItems.value,
           onClick: () => doDeleteItem(row),
         }, { default: () => '删除' }))
-      }
-
-      if (!pending) {
+      } else {
         btns.push(h(
           NTooltip,
           { trigger: 'hover' },
@@ -1421,7 +1437,7 @@ const editableColumns = [
                 type: 'error',
                 disabled: true,
               }, { default: () => '删除' }),
-            default: () => '当前单子进行中/已完成，不允许删除',
+            default: () => deleteBlockReason,
           },
         ))
       }
@@ -1507,6 +1523,9 @@ const itemColumns = [
   { title: '状态', key: 'status', width: 90, render: (row) => h('span', { class: ['pd-item-status', row.status === '未送出' ? 'is-gray' : platingReceiptQuantities(row).remaining === 0 ? 'is-green' : 'is-amber'] }, platingReceiptQuantities(row).remaining === 0 && row.loss_qty ? '已核销' : row.status) },
   { title: '操作', key: 'actions', width: 140, render: (row) => renderField('actions', row) },
 ]
+
+const itemTableColumns = computed(() => isPending() && items.value.length > 1
+  ? [{ ...selectionColumn, fixed: 'left' }, ...itemColumns] : itemColumns)
 
 onMounted(async () => {
   try {

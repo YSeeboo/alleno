@@ -35,6 +35,7 @@ from schemas.handcraft import (
     SupplementAndSendHandcraftResponse,
 )
 from schemas.production_loss import ConfirmLossHandcraftRequest, ProductionLossResponse
+from schemas.production_items import DeleteProductionItemsRequest
 from schemas.restock import RestockRequestRead
 from services.restock import list_for_handcraft
 from services.production_loss import confirm_handcraft_loss
@@ -51,6 +52,7 @@ from services.handcraft import (
     delete_handcraft_order,
     delete_handcraft_jewelry,
     delete_handcraft_part,
+    delete_handcraft_parts,
     get_handcraft_jewelries,
     get_handcraft_order,
     get_handcraft_parts,
@@ -352,6 +354,14 @@ def api_delete_handcraft_part(order_id: str, item_id: int, db: Session = Depends
         raise HTTPException(status_code=404, detail=f"HandcraftOrder {order_id} not found")
     with service_errors():
         delete_handcraft_part(db, order_id, item_id)
+
+
+@router.post("/{order_id}/parts/batch-delete", status_code=204)
+def api_delete_handcraft_parts(order_id: str, body: DeleteProductionItemsRequest, db: Session = Depends(get_db)):
+    if get_handcraft_order(db, order_id) is None:
+        raise HTTPException(status_code=404, detail=f"HandcraftOrder {order_id} not found")
+    with service_errors():
+        delete_handcraft_parts(db, order_id, body.item_ids)
 
 
 @router.post("/{order_id}/jewelries", response_model=HandcraftJewelryItemResponse, status_code=201)

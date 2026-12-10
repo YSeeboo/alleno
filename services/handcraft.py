@@ -1069,39 +1069,36 @@ def update_handcraft_part(db: Session, order_id: str, item_id: int, data: dict) 
 
 
 def delete_handcraft_part(db: Session, order_id: str, item_id: int) -> None:
+    delete_handcraft_parts(db, order_id, [item_id])
+
+
+def delete_handcraft_parts(db: Session, order_id: str, item_ids: list[int]) -> None:
     from models.order import OrderItemLink
 
-    order = get_handcraft_order(db, order_id)
+    selected_ids = set(item_ids)
+    if not selected_ids:
+        raise ValueError("请选择要删除的发出配件")
+    order = db.query(HandcraftOrder).filter_by(id=order_id).populate_existing().with_for_update().first()
     require_unarchived(order)
     if order is None:
         raise ValueError(f"HandcraftOrder not found: {order_id}")
     if order.status != "pending":
         raise ValueError(f"Cannot delete part: order {order_id} status is '{order.status}', must be 'pending'")
-    item = db.query(HandcraftPartItem).filter(
-        HandcraftPartItem.id == item_id,
-        HandcraftPartItem.handcraft_order_id == order_id,
-    ).first()
-    if item is None:
-        raise ValueError(f"HandcraftPartItem {item_id} not found in order {order_id}")
-    # Order-linked rows must be unlinked at the source order, not deleted here.
-    # Otherwise the cascade-less FK on OrderItemLink raises IntegrityError → 500.
-    has_order_link = db.query(OrderItemLink.id).filter_by(
-        handcraft_part_item_id=item.id
-    ).first() is not None
-    if has_order_link:
+    order_parts = db.query(HandcraftPartItem).filter_by(handcraft_order_id=order_id)
+    items = (order_parts.filter(HandcraftPartItem.id.in_(selected_ids))
+             .order_by(HandcraftPartItem.id).with_for_update().all())
+    missing_ids = selected_ids.difference(item.id for item in items)
+    if missing_ids:
+        raise ValueError(f"HandcraftPartItem {min(missing_ids)} not found in order {order_id}")
+    if db.query(OrderItemLink.id).filter(OrderItemLink.handcraft_part_item_id.in_(selected_ids)).first():
         raise ValueError("订单来源行不能在此删除；请先在订单详情解除关联")
-    remaining = db.query(HandcraftPartItem).filter(
-        HandcraftPartItem.handcraft_order_id == order_id,
-        HandcraftPartItem.id != item_id,
-    ).count()
-    if remaining == 0:
+    if not order_parts.filter(HandcraftPartItem.id.not_in(selected_ids)).first():
         raise ValueError(f"Cannot delete the last part from order {order_id}; an order must have at least one part item")
-    # Clean up any picking records for this part item before deleting.
-    db.query(HandcraftPickingRecord).filter_by(
-        handcraft_part_item_id=item_id
+    db.query(HandcraftPickingRecord).filter(
+        HandcraftPickingRecord.handcraft_part_item_id.in_(selected_ids)
     ).delete(synchronize_session=False)
-    db.flush()
-    db.delete(item)
+    for item in items:
+        db.delete(item)
     db.flush()
 
 

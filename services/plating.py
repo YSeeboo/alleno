@@ -4,6 +4,7 @@ from typing import Optional
 from sqlalchemy import func, Date
 from sqlalchemy.orm import Session, aliased
 
+from models.order import OrderItemLink
 from models.part import Part
 from models.plating_order import PlatingOrder, PlatingOrderItem
 from models.vendor_receipt import VendorReceipt
@@ -260,26 +261,31 @@ def update_plating_item(db: Session, order_id: str, item_id: int, data: dict) ->
 
 
 def delete_plating_item(db: Session, order_id: str, item_id: int) -> None:
-    order = get_plating_order(db, order_id, lock=True)
+    delete_plating_items(db, order_id, [item_id])
+
+
+def delete_plating_items(db: Session, order_id: str, item_ids: list[int]) -> None:
+    selected_ids = set(item_ids)
+    if not selected_ids:
+        raise ValueError("请选择要删除的发出配件")
+    order = db.query(PlatingOrder).filter_by(id=order_id).populate_existing().with_for_update().first()
     require_unarchived(order)
     if order is None:
         raise ValueError(f"PlatingOrder not found: {order_id}")
     if order.status != "pending":
         raise ValueError(f"Cannot delete item: order {order_id} status is '{order.status}', must be 'pending'")
-    item = db.query(PlatingOrderItem).filter(
-        PlatingOrderItem.id == item_id,
-        PlatingOrderItem.plating_order_id == order_id,
-    ).first()
-    if item is None:
-        raise ValueError(f"PlatingOrderItem {item_id} not found in order {order_id}")
-    guard_source_delete(db, "plating", [item.id])
-    remaining = db.query(PlatingOrderItem).filter(
-        PlatingOrderItem.plating_order_id == order_id,
-        PlatingOrderItem.id != item_id,
-    ).count()
-    if remaining == 0:
+    order_items = db.query(PlatingOrderItem).filter_by(plating_order_id=order_id)
+    items = order_items.filter(PlatingOrderItem.id.in_(selected_ids)).all()
+    missing_ids = selected_ids.difference(item.id for item in items)
+    if missing_ids:
+        raise ValueError(f"PlatingOrderItem {min(missing_ids)} not found in order {order_id}")
+    guard_source_delete(db, "plating", selected_ids)
+    if db.query(OrderItemLink.id).filter(OrderItemLink.plating_order_item_id.in_(selected_ids)).first():
+        raise ValueError("订单来源行不能在此删除；请先在订单详情解除关联")
+    if not order_items.filter(PlatingOrderItem.id.not_in(selected_ids)).first():
         raise ValueError(f"Cannot delete the last item from order {order_id}; an order must have at least one item")
-    db.delete(item)
+    for item in items:
+        db.delete(item)
     db.flush()
 
 

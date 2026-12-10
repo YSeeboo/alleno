@@ -284,6 +284,11 @@
         <div class="hc-sec-h hc-parts-head">
           <span class="t">发出配件</span>
           <span class="acts">
+            <n-button
+              v-if="isPending() && items.length > 1"
+              size="small" type="error" secondary :loading="deletingItems"
+              :disabled="!checkedItems.length || sending" @click="confirmDeleteItems"
+            >批量删除{{ checkedItems.length ? `（${checkedItems.length}）` : '' }}</n-button>
             <button
               v-if="isPending() && items.length > 1"
               class="hc-sbtn"
@@ -309,7 +314,7 @@
             >＋ 添加配件</button>
           </span>
         </div>
-        <n-data-table v-if="items.length > 0" :columns="itemColumns" :data="items" :row-key="row => row.id" :bordered="false" :row-props="row => summaryHighlight(row, 'part')" />
+        <n-data-table v-if="items.length > 0" v-model:checked-row-keys="checkedItemIds" :columns="partTableColumns" :data="items" :row-key="row => row.id" :bordered="false" :row-props="row => summaryHighlight(row, 'part')" />
         <n-empty v-else description="暂无明细" style="margin-top: 16px;" />
       </div>
 
@@ -513,6 +518,7 @@
         v-if="isPending()"
         variant="primary"
         :loading="sending"
+        :disabled="deletingItems"
         @click="doSend"
       >
         确认发出
@@ -527,6 +533,7 @@ import BatchAddDialog from '@/components/BatchAddDialog.vue'
 import ProductionUses from '@/components/ProductionUses.vue'
 import ProductionOrderLinkDialog from '@/components/fulfillment/ProductionOrderLinkDialog.vue'
 import { useProductionAllocations } from '@/composables/useProductionAllocations'
+import { useDispatchBatchDelete } from '@/composables/useDispatchBatchDelete'
 import ProductionArchiveNotice from '@/components/ProductionArchiveNotice.vue'
 import { ref, reactive, computed, onMounted, h, nextTick } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -544,7 +551,7 @@ import {
 import { CreateOutline } from '@vicons/ionicons5'
 import {
   getHandcraft, getHandcraftParts, getHandcraftJewelries, sendHandcraft, supplementAndSendHandcraft,
-  updateHandcraftPart, deleteHandcraftPart,
+  updateHandcraftPart, deleteHandcraftPart, deleteHandcraftParts,
   updateHandcraftJewelry, deleteHandcraftJewelry, updateHandcraft, updateHandcraftStatus,
   updateHandcraftDeliveryImages, downloadHandcraftExcel, downloadHandcraftPdf,
   getHandcraftPartOrders,
@@ -1608,6 +1615,13 @@ const loadBreakdown = async () => {
 // --- Historical input links ---
 const partItemOrderLinks = ref({})
 
+const partDeleteBlockReason = row => partItemOrderLinks.value[row.id]?.length
+  ? '已有订单关联，请先在订单详情解除关联' : ''
+const { checkedItemIds, checkedItems, deletingItems, selectionColumn, confirmDeleteItems } = useDispatchBatchDelete({
+  order, items, isPending, sending, getBlockReason: partDeleteBlockReason,
+  remove: deleteHandcraftParts, refresh: loadData,
+})
+
 const loadPartItemOrderLinks = async () => {
   const map = {}
   await Promise.all(items.value.map(async (item) => {
@@ -1850,6 +1864,7 @@ const itemColumns = [
     render: (row) => {
       if (order.value?.archived_at) return '历史归档（只读）'
       const pending = isPending()
+      const deleteBlockReason = pending ? partDeleteBlockReason(row) : '当前单子进行中/已完成，不允许删除'
       const editBtn = h(
         NTooltip,
         { disabled: pending, trigger: 'hover' },
@@ -1870,7 +1885,7 @@ const itemColumns = [
       )
       const deleteBtn = h(
         NTooltip,
-        { disabled: pending, trigger: 'hover' },
+        { disabled: !deleteBlockReason, trigger: 'hover' },
         {
           trigger: () =>
             h(
@@ -1878,12 +1893,12 @@ const itemColumns = [
               {
                 size: 'small',
                 type: 'error',
-                disabled: !pending,
-                onClick: pending ? () => doDeleteItem(row) : undefined,
+                disabled: !!deleteBlockReason || deletingItems.value,
+                onClick: () => doDeleteItem(row),
               },
               { default: () => '删除' },
             ),
-          default: () => '当前单子进行中/已完成，不允许删除',
+          default: () => deleteBlockReason,
         },
       )
       const btns = [editBtn, deleteBtn]
@@ -1891,6 +1906,8 @@ const itemColumns = [
     },
   },
 ]
+
+const partTableColumns = computed(() => isPending() && items.value.length > 1 ? [selectionColumn, ...itemColumns] : itemColumns)
 
 const jewelryColumns = [
   {

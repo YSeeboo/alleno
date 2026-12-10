@@ -54,7 +54,11 @@
         <div class="pc-details-label"><h2 id="pc-detail-title">电镀明细</h2><span class="pc-count">{{ items.length }} 项</span></div>
         <button class="pc-btn pc-btn--green" type="button" @click="addItem"><AddOutline />添加明细</button>
       </div>
-      <div class="pc-table">
+      <n-space v-if="items.length" class="pc-selection-actions" align="center" size="small">
+        <n-checkbox :checked="removableKeys.length > 0 && checkedItemKeys.length === removableKeys.length" :indeterminate="checkedItemKeys.length > 0 && checkedItemKeys.length < removableKeys.length" :disabled="submitting || merging || !removableKeys.length" @update:checked="checked => checkedItemKeys = checked ? removableKeys : []">全选明细</n-checkbox>
+        <n-button size="small" type="error" secondary :disabled="submitting || merging || !checkedItemKeys.length" @click="removeSelectedItems">批量移除{{ checkedItemKeys.length ? `（${checkedItemKeys.length}）` : '' }}</n-button>
+      </n-space>
+      <n-checkbox-group v-model:value="checkedItemKeys" class="pc-table" :disabled="submitting || merging">
         <div class="pc-grid pc-table-head" aria-hidden="true">
           <span>行操作</span><span>发出配件</span><span>发出数量</span><span>单位</span>
           <span>重量</span><span>重量单位</span><span>明细备注</span><span>删除</span>
@@ -66,6 +70,7 @@
         >
           <div class="pc-grid pc-line-main">
             <div class="pc-copy-cell">
+              <n-checkbox :value="item._key" :disabled="item._creatingVariant || submitting || merging" :aria-label="`选择第 ${idx + 1} 行电镀明细`" />
               <span class="pc-row-number">{{ String(idx + 1).padStart(2, '0') }}</span>
               <button
                 type="button" class="pc-copy" :aria-label="`复制第 ${idx + 1} 行`"
@@ -103,7 +108,7 @@
               <span class="pc-mobile-label">明细备注</span>
               <n-input v-model:value="item.note" placeholder="备注（选填）" :input-props="{ 'aria-label': `第 ${idx + 1} 行备注` }" />
             </div>
-            <button type="button" class="pc-delete" :aria-label="`删除第 ${idx + 1} 行`" title="删除当前行" @click="items.splice(idx, 1)"><TrashOutline /></button>
+            <button type="button" class="pc-delete" :aria-label="`删除第 ${idx + 1} 行`" title="删除当前行" :disabled="item._creatingVariant || submitting || merging" @click="removeItem(idx)"><TrashOutline /></button>
           </div>
           <div v-if="item.part_id" class="pc-line-extra">
             <strong v-if="isComposite(item)" class="pc-target">组合件 · 整件送镀</strong>
@@ -134,7 +139,7 @@
           </div>
         </article>
         <div v-if="!items.length" class="pc-empty">暂无明细，点击下方按钮添加发出配件。</div>
-      </div>
+      </n-checkbox-group>
       <button class="pc-add-line" type="button" @click="addItem"><AddOutline />添加一行电镀明细</button>
       <p class="pc-hint"><InformationCircleOutline />同款不同色？点击行首「复制」，再修改电镀颜色即可，无需重复填写。</p>
     </section>
@@ -154,10 +159,10 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, onBeforeUnmount, nextTick, computed, h } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount, nextTick, computed, watch, h } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useMessage, useDialog } from 'naive-ui'
-import { NSpace, NButton, NSelect, NInput, NInputNumber, NForm, NFormItem, NDatePicker, NAlert } from 'naive-ui'
+import { NSpace, NButton, NCheckbox, NCheckboxGroup, NSelect, NInput, NInputNumber, NForm, NFormItem, NDatePicker, NAlert } from 'naive-ui'
 import { AddOutline, ArrowBackOutline, CopyOutline, TrashOutline, InformationCircleOutline, CheckmarkOutline } from '@vicons/ionicons5'
 import { listParts, getColorVariants } from '@/api/parts'
 import { createPlating, listPlating, addPlatingItem } from '@/api/plating'
@@ -179,6 +184,12 @@ const supplierOptions = ref([])
 const note = ref('')
 const createdAtTs = ref(null)
 const items = reactive([createPlatingItem()])
+const checkedItemKeys = ref([])
+const removableKeys = computed(() => items.filter(item => !item._creatingVariant).map(item => item._key))
+watch(removableKeys, keys => {
+  const available = new Set(keys)
+  checkedItemKeys.value = checkedItemKeys.value.filter(key => available.has(key))
+})
 const summary = computed(() => summarizePlatingItems(items))
 const pageEl = ref(null)
 const freshRowKey = ref(null)
@@ -413,6 +424,31 @@ const addItem = () => {
   highlightRow(items[items.length - 1])
 }
 
+function removeItem(index) {
+  const item = items[index]
+  if (submitting.value || merging.value || item._creatingVariant) return
+  ++item._reqSeq  // Ignore a color lookup that finishes after the row is removed.
+  items.splice(index, 1)
+}
+
+function removeSelectedItems() {
+  if (submitting.value || merging.value || !checkedItemKeys.value.length) return
+  const selected = new Set(checkedItemKeys.value)
+  dialog.warning({
+    title: '批量移除电镀明细？',
+    content: `将从本次填写中移除 ${selected.size} 条电镀明细。`,
+    positiveText: '移除',
+    negativeText: '取消',
+    onPositiveClick: () => {
+      if (submitting.value || merging.value) return false
+      for (let index = items.length - 1; index >= 0; index--) {
+        if (selected.has(items[index]._key)) removeItem(index)
+      }
+      checkedItemKeys.value = []
+    },
+  })
+}
+
 const copyItem = (idx) => {
   const source = items[idx]
   if (source._variantLoading || source._creatingVariant) return
@@ -534,28 +570,30 @@ onMounted(async () => {
 .pc-meta :deep(.n-form-item-label) { font-size: 12px; color: #656D74; padding-bottom: 7px; }
 .pc-meta :deep(.n-date-picker) { width: 100%; }
 .pc-details-head { margin-bottom: 12px; }
+.pc-selection-actions { margin-bottom: 12px; }
 .pc-details-label { display: flex; align-items: center; gap: 9px; }
 .pc-count { font-size: 10px; font-weight: 600; color: #6F787F; background: #F0F2F3; border-radius: 4px; padding: 1px 6px; }
 .pc-table { border: 1px solid var(--pc-line); border-radius: 9px; background: #fff; overflow: hidden; }
-.pc-grid { display: grid; grid-template-columns: 72px minmax(190px, 2fr) minmax(84px, .7fr) 68px minmax(80px, .65fr) 72px minmax(115px, 1fr) 34px; gap: 12px; align-items: center; }
+.pc-grid { display: grid; grid-template-columns: 86px minmax(190px, 2fr) minmax(84px, .7fr) 68px minmax(80px, .65fr) 72px minmax(115px, 1fr) 34px; gap: 12px; align-items: center; }
 .pc-table-head { padding: 11px 16px; background: #F8F9FA; border-bottom: 1px solid var(--pc-line); color: var(--pc-muted); font-size: 11px; }
 .pc-table-head span:last-child { text-align: center; }
 .pc-item { padding: 17px 16px 14px; border-bottom: 1px solid var(--pc-line); }
 .pc-item:last-child { border-bottom: 0; }
 .pc-item--fresh { animation: pc-highlight 2s ease-out; }
 @keyframes pc-highlight { 0%, 30% { background: #E6F2EC; } 100% { background: #fff; } }
-.pc-copy-cell { display: flex; align-items: center; gap: 8px; }
+.pc-copy-cell { display: flex; align-items: center; gap: 5px; }
 .pc-row-number { font-size: 11px; color: #ABB1B6; font-variant-numeric: tabular-nums; }
 .pc-copy { display: inline-flex; align-items: center; gap: 3px; border: 0; background: transparent; color: var(--pc-green); font: inherit; font-size: 12px; padding: 5px 0; cursor: pointer; white-space: nowrap; }
 .pc-copy svg { width: 13px; height: 13px; }
 .pc-copy:hover:not(:disabled) { color: #104E37; text-decoration: underline; }
 .pc-copy:disabled { opacity: .45; cursor: wait; }
 .pc-delete { display: grid; place-items: center; color: #A0A7AD; border: 0; background: transparent; width: 34px; height: 34px; border-radius: 6px; cursor: pointer; }
-.pc-delete:hover { background: #FFF0F0; color: #D94950; }
+.pc-delete:hover:not(:disabled) { background: #FFF0F0; color: #D94950; }
+.pc-delete:disabled { opacity: .45; cursor: default; }
 .pc-field { min-width: 0; }
 .pc-field :deep(.n-input-number), .pc-field :deep(.n-select) { width: 100%; min-width: 0; }
 .pc-mobile-label { display: none; }
-.pc-line-extra { margin: 10px 0 0 84px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pc-line-extra { margin: 10px 0 0 98px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .pc-color-label { font-size: 11px; color: var(--pc-muted); }
 .pc-colors { display: flex; flex-wrap: wrap; gap: 5px; }
 .pc-color { font: inherit; font-size: 10px; font-weight: 600; padding: 3px 8px; line-height: 1.4; border-radius: 4px; border: 1px solid #E3E5E7; color: #747C83; background: #fff; min-width: 28px; cursor: pointer; }
@@ -576,6 +614,7 @@ onMounted(async () => {
 .pc-footer-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 @container (max-width: 1050px) {
   .pc-grid { grid-template-columns: 65px minmax(150px, 2fr) 74px 60px 70px 66px minmax(90px, 1fr) 30px; gap: 8px; }
+  .pc-copy-cell { flex-wrap: wrap; gap: 2px 5px; }
   .pc-delete { width: 30px; }
   .pc-table-head, .pc-item { padding-left: 12px; padding-right: 12px; }
   .pc-line-extra { margin-left: 73px; }

@@ -7,7 +7,7 @@ import { ref, nextTick, effectScope } from 'vue'
 // Execute the actual production SFC handlers, substituting only APIs and the
 // browser environment. Naive UI's blur-delayed number update is reproduced below.
 const dataURL = source => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
-const runtime = dataURL(`export { ref, reactive, computed, h, nextTick } from ${JSON.stringify(import.meta.resolve('vue'))};
+const runtime = dataURL(`export { ref, reactive, computed, watch, h, nextTick } from ${JSON.stringify(import.meta.resolve('vue'))};
 export const onBeforeUnmount = fn => globalThis.__handcraftEditTest.unmount.push(fn);
 export const onMounted = fn => globalThis.__handcraftEditTest.mounted.push(fn);`)
 async function compile(name) {
@@ -22,6 +22,7 @@ async function compile(name) {
     if (path.endsWith('/useIsMobile')) return 'const useIsMobile = () => ({ isMobile: ref(false) });'
     if (path.endsWith('/useSendWithStockSupplement')) return 'const useSendWithStockSupplement = () => ({ sending: ref(false), doSend() {} });'
     if (path.endsWith('/useProductionAllocations')) return `const useProductionAllocations = () => ({ productionUses: ref(null), allocationDialog: ref(null), canAllocate: ref(false), openAllocation() {}, refreshAllocations() {}, finishAllocation() {}, renderAllocationCell() {} });`
+    if (path.endsWith('/useDispatchBatchDelete')) return 'const useDispatchBatchDelete = () => ({ checkedItemIds: ref([]), checkedItems: ref([]), deletingItems: ref(false), selectionColumn: {}, confirmDeleteItems() {} });'
     if (path === '@/utils/ui') return `const ${names.map(name => `${name} = () => null`).join(', ')};`
     if (path.startsWith('@/utils/')) return `import ${bindings} from ${JSON.stringify(new URL(`../src/${path.slice(2)}.js`, import.meta.url).href)};`
     if (path.endsWith('.vue')) return `const ${bindings} = {};`

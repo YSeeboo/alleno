@@ -25,6 +25,7 @@ from schemas.plating import (
 )
 from services.composite_plating import composite_plating_target
 from schemas.plating_receipt import LinkReceiptRequest
+from schemas.production_items import DeleteProductionItemsRequest
 from schemas.production_loss import ConfirmLossRequest, ProductionLossResponse
 from services.production_loss import confirm_plating_loss
 from services.order_todo import get_links_for_production_item, get_links_for_plating_order, delete_link
@@ -40,6 +41,7 @@ from services.plating import (
     create_plating_order,
     delete_plating_order,
     delete_plating_item,
+    delete_plating_items,
     get_plating_order,
     get_plating_items,
     get_plating_supplier_names,
@@ -245,6 +247,14 @@ def api_delete_plating_item(order_id: str, item_id: int, db: Session = Depends(g
         raise HTTPException(status_code=404, detail=f"PlatingOrder {order_id} not found")
     with service_errors():
         delete_plating_item(db, order_id, item_id)
+
+
+@router.post("/{order_id}/items/batch-delete", status_code=204)
+def api_delete_plating_items(order_id: str, body: DeleteProductionItemsRequest, db: Session = Depends(get_db)):
+    if get_plating_order(db, order_id) is None:
+        raise HTTPException(status_code=404, detail=f"PlatingOrder {order_id} not found")
+    with service_errors():
+        delete_plating_items(db, order_id, body.item_ids)
 
 
 @router.post("/{order_id}/items/{item_id}/confirm-loss", response_model=ProductionLossResponse)

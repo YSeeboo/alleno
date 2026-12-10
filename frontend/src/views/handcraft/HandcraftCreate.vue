@@ -35,13 +35,19 @@
         <section class="hcc-panel" aria-labelledby="hcc-materials-title">
           <header class="hcc-section-head"><div><h2 id="hcc-materials-title"><span class="hcc-step">03</span>发出材料 <span class="hcc-count">{{ allMaterialRows.length }} 行</span></h2><p>按产出展开 BOM，最终以「实际发出」为准。</p></div><n-button :disabled="fieldsLocked || catalogLoading || catalogError" @click="addExtra">＋ 补充材料</n-button></header>
           <div class="hcc-material-notice">↳ 自动用料随产出数量变化；<strong>手动调整的数量会保留</strong>，不会被覆盖。建议数量含备料余量，仅作参考。</div>
+          <n-space v-if="materialKeys.length" class="hcc-material-actions" align="center" size="small">
+            <n-checkbox :checked="checkedMaterialKeys.length === materialKeys.length" :indeterminate="checkedMaterialKeys.length > 0 && checkedMaterialKeys.length < materialKeys.length" :disabled="fieldsLocked" @update:checked="checked => checkedMaterialKeys = checked ? materialKeys : []">全选发出材料</n-checkbox>
+            <n-button size="small" type="error" secondary :disabled="fieldsLocked || !checkedMaterialKeys.length" @click="removeSelectedMaterials">批量移除{{ checkedMaterialKeys.length ? `（${checkedMaterialKeys.length}）` : '' }}</n-button>
+          </n-space>
+          <n-checkbox-group v-model:value="checkedMaterialKeys" :disabled="fieldsLocked">
           <details v-for="group in groups" :key="outputKey(group)" class="hcc-material-group" open :data-material-group="outputKey(group)">
             <summary><strong>{{ getOutputName(group) }}</strong><span>× {{ handcraftInteger(group.qty) ? formatQty(group.qty) : '待填写' }} {{ group.unit }}</span><small>{{ group.parts.length }} 项材料</small></summary>
             <div v-if="group.bomState === 'loading'" class="hcc-bom-feedback">正在加载 BOM…</div>
             <div v-else-if="group.bomState === 'error'" class="hcc-bom-feedback is-error" role="alert">{{ group.bomError || 'BOM 加载失败，不能当作没有材料。' }} <n-button text type="primary" size="small" :disabled="fieldsLocked" @click="retryBom(group)">重试加载 BOM</n-button></div>
             <template v-else-if="group.parts.length">
-              <div class="hcc-material-table-head"><span>发出配件</span><span>理论用量</span><span>建议数量</span><span>实际发出</span><span></span></div>
+              <div class="hcc-material-table-head"><span></span><span>发出配件</span><span>理论用量</span><span>建议数量</span><span>实际发出</span><span></span></div>
               <div v-for="(item, index) in group.parts" :key="item._key || index" class="hcc-material-row" :data-material="item.part_id">
+                <n-checkbox class="hcc-material-check" :value="materialKey(group, item)" :aria-label="`选择 ${getOutputName(group)} 的材料 ${getPartName(item.part_id)}`" />
                 <div class="hcc-material-name"><strong>{{ getPartName(item.part_id) }}</strong><small>{{ item.part_id }}</small><input v-model="item.note" class="hcc-row-note" :disabled="fieldsLocked" :aria-label="`${getOutputName(group)} ${getPartName(item.part_id)} 发料备注`" placeholder="发料备注（选填）" maxlength="500"></div>
                 <span class="hcc-theory">{{ formatQty(item.bom_qty) }} {{ item.unit }}</span><span class="hcc-suggestion" :title="getSuggestedTooltip(item)">{{ formatQty(getSuggestedQty(item)) }} {{ item.unit }}</span>
                 <div class="hcc-actual"><div class="hcc-input-unit"><input type="number" :value="item.qty" min="0.0001" max="999999.9999" step="0.0001" :disabled="fieldsLocked" :aria-label="`${getOutputName(group)} ${getPartName(item.part_id)} 实际发出`" :aria-invalid="!handcraftQuantity(item.qty)" @input="setMaterialQty(item, $event.target.value)"><span>{{ item.unit }}</span></div><small :class="{ manual: item._manualQty || item._qty_per_unit == null }">{{ item._manualQty || item._qty_per_unit == null ? '手动调整' : 'BOM 自动' }} <button v-if="item._manualQty && item._qty_per_unit != null" type="button" :disabled="fieldsLocked" :aria-label="`恢复 ${getOutputName(group)} ${getPartName(item.part_id)} 自动数量`" @click="restoreMaterial(group, item)">恢复</button></small></div>
@@ -52,9 +58,11 @@
           </details>
           <div v-if="!groups.length && !extras.length" class="hcc-empty hcc-material-empty">选择产出后自动生成 BOM 材料，也可以直接补充材料。</div>
           <div v-if="extras.length" class="hcc-extras"><header><h3>补充材料</h3><span>独立发料 · 不改 BOM</span></header><article v-for="(item, index) in extras" :key="item._key" class="hcc-extra-row">
+            <n-checkbox :value="item._key" :aria-label="`选择补充材料 ${index + 1}`" />
             <div class="hcc-extra-name"><n-select :value="item.part_id" :options="partOptions" :render-label="renderOptionWithImage" :disabled="fieldsLocked" filterable clearable placeholder="选择补充配件" :aria-label="`补充材料 ${index + 1} 配件`" @update:value="value => onPartSelect(item, value)" /><input v-model="item.note" class="hcc-row-note" :disabled="fieldsLocked" :aria-label="`补充材料 ${index + 1} 备注`" placeholder="发料备注（选填）" maxlength="500"></div>
             <div class="hcc-input-unit"><input v-model="item.qty" type="number" min="0.0001" max="999999.9999" step="0.0001" :disabled="fieldsLocked" :aria-label="`补充材料 ${index + 1} 数量`" :aria-invalid="!handcraftQuantity(item.qty)"><select v-model="item.unit" :disabled="fieldsLocked" :aria-label="`补充材料 ${index + 1} 单位`"><option v-for="unit in materialUnits(item)" :key="unit" :value="unit">{{ unit }}</option></select></div><n-button text class="hcc-remove" :disabled="fieldsLocked" :aria-label="`移除补充材料 ${index + 1}`" @click="extras.splice(index, 1)">×</n-button>
           </article></div>
+          </n-checkbox-group>
         </section>
         <p class="hcc-safe-note">ⓘ 这里只安排制作与发料，不代表客户预留、实际回收或已出货。</p>
       </div>
@@ -81,10 +89,10 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useHandcraftSummaryReturn } from '@/composables/useHandcraftSummaryReturn'
-import { useMessage, useDialog, NAlert, NSpace, NButton, NSelect, NInput, NForm, NFormItem, NDatePicker, NTag, NImage, NModal } from 'naive-ui'
+import { useMessage, useDialog, NAlert, NSpace, NButton, NCheckbox, NCheckboxGroup, NSelect, NInput, NForm, NFormItem, NDatePicker, NTag, NImage, NModal } from 'naive-ui'
 import { listParts, getPartBom } from '@/api/parts'
 import { listJewelries } from '@/api/jewelries'
 import { getBom } from '@/api/bom'
@@ -113,6 +121,16 @@ const outputProducts = computed(() => [
   ...partOptions.value.filter(row => row.is_composite).map(row => ({ ...row, id: row.value, kind: 'part', key: `part:${row.value}` })),
 ])
 const allMaterialRows = computed(() => [...groups.flatMap(group => group.parts), ...extras])
+const materialKey = (group, item) => `${outputKey(group)}:${item._key}`
+const materialKeys = computed(() => [
+  ...groups.flatMap(group => group.parts.map(item => materialKey(group, item))),
+  ...extras.map(item => item._key),
+])
+const checkedMaterialKeys = ref([])
+watch(materialKeys, keys => {
+  const available = new Set(keys)
+  checkedMaterialKeys.value = checkedMaterialKeys.value.filter(key => available.has(key))
+})
 const materialKindCount = computed(() => new Set(allMaterialRows.value.filter(row => row.part_id).map(row => row.part_id)).size)
 const outputTotals = computed(() => handcraftUnitTotals(groups.filter(group => handcraftInteger(group.qty))))
 const materialTotals = computed(() => handcraftUnitTotals(allMaterialRows.value.filter(row => row.part_id && handcraftQuantity(row.qty))))
@@ -146,6 +164,25 @@ function setMaterialQty(item, value) { item.qty = value; item._manualQty = true 
 const onOutputQtyChange = (group, value) => updateHandcraftGroupQuantity(group, value)
 const restoreMaterial = (group, item) => restoreHandcraftMaterial(group, item)
 function addExtra() { if (!fieldsLocked.value) extras.push({ _key: `extra:${++extraSerial}`, part_id: null, qty: 1, unit: '个', bom_qty: null, _qty_per_unit: null, _manualQty: true, note: '' }) }
+function removeSelectedMaterials() {
+  if (fieldsLocked.value || !checkedMaterialKeys.value.length) return
+  const selected = new Set(checkedMaterialKeys.value)
+  dialog.warning({
+    title: '批量移除发出材料？',
+    content: `将从本次填写中移除 ${selected.size} 行材料。`,
+    positiveText: '移除',
+    negativeText: '取消',
+    onPositiveClick: () => {
+      if (fieldsLocked.value) return false
+      for (const group of groups) {
+        group.parts = group.parts.filter(item => !selected.has(materialKey(group, item)))
+      }
+      const remainingExtras = extras.filter(item => !selected.has(item._key))
+      extras.splice(0, extras.length, ...remainingExtras)
+      checkedMaterialKeys.value = []
+    },
+  })
+}
 function removeGroup(group) {
   if (fieldsLocked.value) return
   dialog.warning({ title: '移除这款产出？', content: `「${getOutputName(group)}」关联的 BOM 发料及手动调整会一起移除，其他产出与补充材料不受影响。`, positiveText: '确认移除', negativeText: '保留', onPositiveClick: () => {
@@ -307,13 +344,14 @@ onBeforeRouteLeave(() => { if ((submitting.value && !createdOrderId.value) || ap
 .hcc-material-group { border-top:1px solid #e5ecde; }.hcc-material-group summary { display:flex; align-items:center; gap:8px; background:#fafcf7; padding:14px 22px; cursor:pointer; list-style:none; font-size:12px; }.hcc-material-group summary::-webkit-details-marker { display:none; }
 .hcc-material-group summary::before { content:'›'; color:#96a987; font-size:17px; }.hcc-material-group[open] summary::before { transform:rotate(90deg); }.hcc-material-group summary strong { font-weight:550; overflow-wrap:anywhere; }.hcc-material-group summary>span { font-size:10px; color:#829874; background:#f0f5e9; padding:1px 5px; border-radius:3px; white-space:nowrap; }
 .hcc-material-group summary small { margin-left:auto; font-size:10px; color:#9aa98b; white-space:nowrap; }
-.hcc-material-row,.hcc-material-table-head { display:grid; grid-template-columns:minmax(0,1fr) 76px 76px 126px 18px; gap:10px; align-items:center; padding:13px 22px 13px 35px; }.hcc-material-table-head { padding-block:12px 4px; font-size:10px; color:#a0ad92; }.hcc-material-table-head>span:not(:first-child) { text-align:right; }
+.hcc-material-actions { padding:0 14px 12px; }
+.hcc-material-row,.hcc-material-table-head { display:grid; grid-template-columns:16px minmax(0,1fr) 76px 76px 126px 18px; gap:10px; align-items:center; padding:13px 22px 13px 35px; }.hcc-material-table-head { padding-block:12px 4px; font-size:10px; color:#a0ad92; }.hcc-material-table-head>span:nth-child(n+3) { text-align:right; }
 .hcc-material-row { border-bottom:1px solid #f0f3e9; }.hcc-material-row:last-child { border-bottom:0; }.hcc-material-name { min-width:0; overflow-wrap:anywhere; }.hcc-material-name strong { font-size:12px; font-weight:400; }.hcc-material-name>small { display:block; color:#9aab8b; font-size:10px; }.hcc-material-name .hcc-row-note { font-size:10px; }
 .hcc-theory,.hcc-suggestion { color:#8b9d7c; font-size:11px; text-align:right; }.hcc-suggestion { color:#ab9871; cursor:help; }
 .hcc-actual .hcc-input-unit { height:34px; }.hcc-actual input { text-align:right; padding-right:4px; }.hcc-actual>small { display:flex; justify-content:flex-end; align-items:center; gap:5px; font-size:9px; color:#97aa85; min-height:20px; }.hcc-actual>small.manual { color:#ab8d5b; }.hcc-actual button { background:transparent; border:0; color:var(--hcc-green); font:inherit; padding:0; cursor:pointer; }
 .hcc-bom-feedback { font-size:12px; padding:18px 22px; color:#a28f64; background:#fffcf5; line-height:1.9; }.hcc-bom-feedback.is-error { color:#b2744d; }.hcc-material-empty { font-size:11px; }
 .hcc-extras { border-top:1px solid #e7eddf; }.hcc-extras>header { display:flex; justify-content:space-between; align-items:center; padding:17px 22px 0; }.hcc-extras h3 { font-size:12px; font-weight:550; margin:0; }.hcc-extras>header span { font-size:10px; color:#93a282; }
-.hcc-extra-row { display:grid; grid-template-columns:minmax(0,1fr) 150px 24px; gap:12px; align-items:center; padding:15px 22px; border-bottom:1px solid #edf2e5; }.hcc-extra-name { min-width:0; }.hcc-safe-note { color:#93a187; font-size:11px; margin:0; }
+.hcc-extra-row { display:grid; grid-template-columns:16px minmax(0,1fr) 150px 24px; gap:12px; align-items:center; padding:15px 22px; border-bottom:1px solid #edf2e5; }.hcc-extra-name { min-width:0; }.hcc-safe-note { color:#93a187; font-size:11px; margin:0; }
 .hcc-summary { position:sticky; top:18px; min-width:0; }.hcc-summary>.hcc-panel { padding:23px 21px 18px; }.hcc-summary h2 { font-size:19px; font-weight:550; margin:6px 0 23px; }.hcc-summary-supplier { font-size:13px; font-weight:550; }.hcc-summary-mode { font-size:11px; color:#8d9f7b; margin:5px 0 23px; overflow-wrap:anywhere; }
 .hcc-summary-label { display:flex; justify-content:space-between; gap:9px; font-size:11px; color:#90a17e; margin:17px 0 13px; }.hcc-summary-products { max-height:280px; overflow:auto; scrollbar-width:thin; }.hcc-summary-product { display:flex; justify-content:space-between; align-items:start; gap:10px; font-size:12px; margin-bottom:13px; }.hcc-summary-product>div { min-width:0; overflow-wrap:anywhere; }.hcc-summary-product small { display:block; font-size:10px; color:#9aab8b; margin-top:3px; }.hcc-summary-product>strong { font-weight:550; white-space:nowrap; }
 .hcc-quantity-chips { display:flex; flex-wrap:wrap; gap:7px; padding:6px 0 18px; border-bottom:1px solid #e2e9db; }.hcc-quantity-chips span { font-size:10px; background:#f0f6e9; color:#7d9b66; padding:4px 8px; border-radius:4px; }.hcc-quantity-chips strong { font-size:18px; font-weight:550; color:#547d40; margin-right:3px; }
@@ -321,7 +359,7 @@ onBeforeRouteLeave(() => { if ((submitting.value && !createdOrderId.value) || ap
 .hcc-mobile-bar { display:none; }.hcc-alert { margin-bottom:16px; }
 .hcc-review-info { padding:14px 16px; background:#f4f8ee; border-radius:6px; font-size:13px; color:#688554; }.hcc-review-info small { display:block; font-size:11px; color:#8b9f78; margin-top:6px; }.hcc-review-heading { font-size:13px; font-weight:550; margin:22px 0 7px; }.hcc-review-row { display:flex; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid #edf2e6; font-size:12px; }.hcc-review-row>div { min-width:0; overflow-wrap:anywhere; }.hcc-review-row strong { font-weight:550; }.hcc-review-row>strong { white-space:nowrap; }.hcc-review-row small { display:block; font-size:10px; color:#92a37f; margin-top:4px; }.hcc-review-notice { margin-top:18px; font-size:12px; }
 input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible { outline:2px solid var(--hcc-green); outline-offset:2px; }
-@media(max-width:1190px) { .hcc-layout { grid-template-columns:minmax(0,1fr) 235px; gap:16px; }.hcc-summary>.hcc-panel { padding-inline:16px; }.hcc-section-head { padding-inline:17px; }.hcc-output-row,.hcc-output-table-head { padding-inline:17px; grid-template-columns:minmax(0,1fr) 138px 20px; gap:9px; }.hcc-material-row,.hcc-material-table-head { grid-template-columns:minmax(0,1fr) 57px 57px 103px 16px; gap:8px; padding-inline:22px 15px; }.hcc-product { gap:9px; }.hcc-modes { padding-inline:17px; gap:10px; }.hcc-modes label { padding:10px; }.hcc-modes small { font-size:9px; } }
+@media(max-width:1190px) { .hcc-layout { grid-template-columns:minmax(0,1fr) 235px; gap:16px; }.hcc-summary>.hcc-panel { padding-inline:16px; }.hcc-section-head { padding-inline:17px; }.hcc-output-row,.hcc-output-table-head { padding-inline:17px; grid-template-columns:minmax(0,1fr) 138px 20px; gap:9px; }.hcc-material-row,.hcc-material-table-head { grid-template-columns:16px minmax(0,1fr) 57px 57px 103px 16px; gap:8px; padding-inline:22px 15px; }.hcc-product { gap:9px; }.hcc-modes { padding-inline:17px; gap:10px; }.hcc-modes label { padding:10px; }.hcc-modes small { font-size:9px; } }
 @media(min-width:769px) and (max-width:1100px) {
   .hcc-layout { grid-template-columns:minmax(0,1fr); }.hcc-summary { position:static; }
 }
@@ -333,8 +371,8 @@ input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visi
   .hcc-info-grid :deep(.n-form-item-label) { font-size:11px; }.hcc-modes { padding-inline:14px; gap:9px; }.hcc-modes label { padding:10px 8px; gap:6px; }.hcc-modes strong { font-size:11px; }.hcc-modes b { display:none; }.hcc-modes small { font-size:9px; line-height:1.8; }.hcc-modes input { width:13px; height:13px; }.hcc-info-foot { padding:0 14px 16px; font-size:10px; }.hcc-target { margin-inline:14px; }
   .hcc-output-table-head { display:none; }.hcc-output-row { grid-template-columns:minmax(0,1fr) 25px; gap:11px; padding:16px 14px; }.hcc-product { grid-column:1; grid-row:1; }.hcc-output-row>.hcc-remove { grid-column:2; grid-row:1; }.hcc-output-edit { grid-column:1/-1; display:grid; grid-template-columns:145px minmax(0,1fr); gap:12px; align-items:center; }.hcc-input-unit { height:41px; }.hcc-input-unit input { font-size:15px; }.hcc-input-unit select { font-size:11px; }.hcc-output-foot { flex-wrap:wrap; padding:11px 14px; font-size:10px; gap:3px; }.hcc-output-foot span:last-child { width:100%; }
   .hcc-material-notice { margin:0 14px 15px; font-size:10px; padding:10px; }.hcc-material-group summary { padding:13px 14px; font-size:11px; gap:6px; }.hcc-material-group summary>span { font-size:9px; }.hcc-material-group summary small { font-size:9px; }
-  .hcc-material-table-head { display:none; }.hcc-material-row { grid-template-columns:minmax(0,1fr) 110px 16px; gap:0 9px; padding:12px 14px 12px 23px; }.hcc-material-name { grid-column:1; grid-row:1; }.hcc-material-name strong { font-size:12px; }.hcc-material-name>small { font-size:9px; }.hcc-material-name .hcc-row-note { padding:2px 0; font-size:9px; }.hcc-theory { grid-column:1; grid-row:2; text-align:left; font-size:10px; margin-top:3px; }.hcc-theory::before { content:'理论 '; }.hcc-suggestion { display:none; }.hcc-actual { grid-column:2; grid-row:1/3; }.hcc-material-row>.hcc-remove { grid-column:3; grid-row:1/3; }.hcc-actual .hcc-input-unit { height:40px; }.hcc-actual>small { font-size:9px; min-height:24px; }.hcc-actual button { min-height:24px; }
-  .hcc-bom-feedback { padding:16px; font-size:11px; }.hcc-extras>header { padding-inline:14px; }.hcc-extra-row { grid-template-columns:minmax(0,1fr) 120px 18px; gap:8px; padding-inline:14px; }.hcc-extra-row .hcc-input-unit select { width:43px; flex-basis:43px; padding:4px; }.hcc-extra-row .hcc-input-unit input { font-size:13px; padding-inline:6px; }.hcc-extra-name .hcc-row-note { font-size:10px; }
+  .hcc-material-table-head { display:none; }.hcc-material-row { grid-template-columns:16px minmax(0,1fr) 110px 16px; gap:0 9px; padding:12px 14px 12px 16px; }.hcc-material-check { grid-column:1; grid-row:1/3; }.hcc-material-name { grid-column:2; grid-row:1; }.hcc-material-name strong { font-size:12px; }.hcc-material-name>small { font-size:9px; }.hcc-material-name .hcc-row-note { padding:2px 0; font-size:9px; }.hcc-theory { grid-column:2; grid-row:2; text-align:left; font-size:10px; margin-top:3px; }.hcc-theory::before { content:'理论 '; }.hcc-suggestion { display:none; }.hcc-actual { grid-column:3; grid-row:1/3; }.hcc-material-row>.hcc-remove { grid-column:4; grid-row:1/3; }.hcc-actual .hcc-input-unit { height:40px; }.hcc-actual>small { font-size:9px; min-height:24px; }.hcc-actual button { min-height:24px; }
+  .hcc-bom-feedback { padding:16px; font-size:11px; }.hcc-extras>header { padding-inline:14px; }.hcc-extra-row { grid-template-columns:16px minmax(0,1fr) 120px 18px; gap:8px; padding-inline:14px; }.hcc-extra-row .hcc-input-unit select { width:43px; flex-basis:43px; padding:4px; }.hcc-extra-row .hcc-input-unit input { font-size:13px; padding-inline:6px; }.hcc-extra-name .hcc-row-note { font-size:10px; }
   .hcc-summary>.hcc-panel { padding:21px; }.hcc-summary h2 { font-size:18px; margin-bottom:18px; }.hcc-safe-note { font-size:10px; }
   .hcc-mobile-bar { position:fixed; bottom:0; inset-inline:0; z-index:20; display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 18px calc(12px + env(safe-area-inset-bottom)); background:#fffffff5; border-top:1px solid #dce6d3; box-shadow:0 -5px 25px #29421c08; backdrop-filter:blur(8px); }.hcc-mobile-bar>div { display:flex; flex-direction:column; min-width:0; }.hcc-mobile-bar small { font-size:10px; color:#94a580; }.hcc-mobile-bar strong { font-size:14px; font-weight:550; color:#628148; overflow-wrap:anywhere; }.hcc-mobile-bar :deep(.n-button) { min-height:42px; font-size:12px; flex-shrink:0; }
 }
