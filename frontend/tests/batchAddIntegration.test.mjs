@@ -5,11 +5,12 @@ import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { batchScenes, batchCatalog, makeBatchRow, batchRowError, batchPayload } from '../src/utils/batchAdd.js'
 import { setupBatch, part, jewelry, colors, deferred, response } from './helpers/batchAddHarness.mjs'
 
-test('six real entries use the shared picker and all modified templates compile', async () => {
+test('seven real entries use the shared picker and all modified templates compile', async () => {
   const entries = {
+    'components/BatchAddDialog.vue': [],
     'components/fulfillment/OrderLineEditor.vue': ['order'],
     'views/plating/PlatingDetail.vue': ['plating'],
-    'views/handcraft/HandcraftDetail.vue': ['material', 'output'],
+    'views/handcraft/HandcraftDetail.vue': ['material', 'output', 'restock'],
     'views/jewelries/JewelryDetail.vue': ['bom'],
     'views/purchase-orders/PurchaseOrderDetail.vue': ['purchase'],
   }
@@ -28,7 +29,8 @@ test('catalog identity separates kinds and only active jewelry and composite out
   assert.deepEqual(batchCatalog('output', jewels, parts).map(p => p.id), ['J', 'P'])
   assert.equal(batchCatalog('order', jewels, parts).length, 3)
   assert.equal(batchCatalog('bom', jewels, parts).length, 2)
-  assert.deepEqual(Object.keys(batchScenes), ['order', 'plating', 'output', 'material', 'bom', 'purchase'])
+  assert.deepEqual(batchCatalog('restock', jewels, parts).map(p => p.id), ['P', 'simple'])
+  assert.deepEqual(Object.keys(batchScenes), ['order', 'plating', 'output', 'material', 'bom', 'purchase', 'restock'])
 })
 
 test('per-scene validation retains BOM precision, integer quantities, optional purchase price and 7-place prices', () => {
@@ -80,6 +82,32 @@ test('optional weight and note remain distinct and payloads follow each original
   assert.equal(batchPayload('material', { ...row, weight: null }).weight_unit, null)
   assert.equal(batchPayload('purchase', { ...row, price: null }).price, null)
   assert.equal(batchRowError('material', { ...row, weight: 0.001 }), '重量须非负，最多 2 位小数')
+})
+
+test('restock excludes pending and completed parts and sends optional shortage and notes without other line fields', async () => {
+  const fresh = { ...part, id: 'fresh', key: 'part:fresh' }
+  const completed = { ...part, id: 'done', key: 'part:done' }
+  const blank = { ...part, id: 'blank', key: 'part:blank' }
+  const h = setupBatch({ scene: 'restock', restockStatuses: { P: 'pending', done: 'done' } }, {
+    getPart: () => assert.fail('Restock uses the unit from the catalog'),
+  })
+  h.ctx.toggleProduct(part, true)
+  h.ctx.toggleProduct(completed, true)
+  assert.equal(h.ctx.rows.value.length, 0)
+  h.ctx.toggleProduct(fresh, true)
+  h.ctx.toggleProduct(blank, true)
+  const [row] = h.ctx.rows.value
+  assert.equal(row.qty, null)
+  for (const qty of [null, 0, 0.01, 999999.99]) assert.equal(batchRowError('restock', { ...row, qty }), '')
+  for (const qty of [-1, 0.001, 1000000, NaN]) assert.ok(batchRowError('restock', { ...row, qty }))
+  assert.ok(batchRowError('restock', { ...row, product: jewelry }))
+  row.qty = 12.5
+  row.note = ' 优先补这款 '
+  await h.ctx.submit()
+  assert.deepEqual(h.calls.map(c => c[2]), [
+    { part_id: 'fresh', shortfall_qty: 12.5, note: '优先补这款' },
+    { part_id: 'blank', shortfall_qty: null, note: null },
+  ])
 })
 
 test('partial validation failure retains failed rows and retries never resend successful siblings', async () => {
@@ -205,7 +233,7 @@ test('closing dirty drafts requires confirmation while successful rows cannot be
   assert.ok(h.events.some(e => e[0] === 'close'))
 })
 
-test('business adapter dispatches all six scenes to their original APIs, including BOM arguments', async () => {
+test('business adapter dispatches all scenes to their own APIs, including BOM and restock arguments', async () => {
   const source = await readFile(new URL('../src/api/batchAdd.js', import.meta.url), 'utf8')
   const calls = []
   const code = source.replace(/import \{ ([^}]+) \} from ['"]([^'"]+)['"]/g, (_, names, path) => path.includes('utils') ? '' : `const ${names.split(',').map(n => `${n.trim()} = (...args) => invoke('${n.trim()}', args)`).join(', ')}`)
@@ -221,7 +249,14 @@ test('business adapter dispatches all six scenes to their original APIs, includi
   }
   await api.saveBatchRow('bom', 'J', { part_id: 'P', qty_per_unit: 0.1234 })
   assert.deepEqual(calls.pop(), ['setBom', 'J', 'P', 0.1234])
+  await api.saveBatchRow('restock', 'HC-1', { part_id: 'P', shortfall_qty: 0, note: null })
+  assert.deepEqual(calls.pop(), ['createRestock', {
+    part_id: 'P', shortfall_qty: 0, note: null, handcraft_order_id: 'HC-1', source: 'manual', reject_existing: true,
+  }, { _silentError: true }])
   assert.equal((await api.loadBatchCatalog('output')).products.length, 2)
+  calls.length = 0
+  assert.equal((await api.loadBatchCatalog('restock')).products.length, 1)
+  assert.deepEqual(calls, [['listParts']])
 })
 
 test('catalog load failures remain visible and late superseded responses cannot overwrite newer data', async () => {

@@ -38,7 +38,10 @@ def api_create_restock(payload: RestockRequestCreate, db: Session = Depends(get_
     with service_errors():
         if payload.source == "picking":
             return create_from_picking(db, payload.part_id, payload.handcraft_order_id)
-        return create_manual(db, payload.part_id, payload.handcraft_order_id, payload.note)
+        return create_manual(
+            db, payload.part_id, payload.handcraft_order_id, payload.note,
+            shortfall_qty=payload.shortfall_qty, reject_existing=payload.reject_existing,
+        )
 
 
 @router.patch("/{request_id}", response_model=RestockRequestRead)

@@ -9,8 +9,8 @@ export const listRestockHistory = (params) =>
 export const listHandcraftRestock = (handcraftOrderId) =>
   api.get(`/handcraft/${encodeURIComponent(handcraftOrderId)}/restock-requests`)
 
-export const createRestock = (payload) =>
-  api.post('/restock-requests', payload)
+export const createRestock = (payload, config) =>
+  api.post('/restock-requests', payload, config)
 
 export const markRestockDone = (id, expectedRevision) =>
   api.patch(`/restock-requests/${id}`, { status: 'done', expected_revision: expectedRevision })

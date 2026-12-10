@@ -95,6 +95,32 @@ def test_post_restock_manual_persists_note(client, db):
     assert body["note"] == "实物找不到"
 
 
+@pytest.mark.parametrize("qty", [None, 0, 12.5])
+def test_manual_restock_creates_with_shortfall_and_rejects_overwriting(client, db, qty):
+    _seed_part(db)
+    _seed_handcraft(db)
+    payload = {
+        "part_id": "PJ-X-00001", "handcraft_order_id": "HC-0001", "source": "manual",
+        "shortfall_qty": qty, "note": "优先补这款", "reject_existing": True,
+    }
+    invalid = client.post("/api/restock-requests", json={**payload, "shortfall_qty": -1})
+    assert invalid.status_code == 422
+    assert client.get("/api/handcraft/HC-0001/restock-requests").json() == []
+
+    created = client.post("/api/restock-requests", json=payload)
+    assert created.status_code == 200
+    assert created.json()["shortfall_qty"] == qty
+
+    duplicate = client.post("/api/restock-requests", json={**payload, "shortfall_qty": 20, "note": "其他备注"})
+    assert duplicate.status_code == 400
+    assert "已在本单待补清单" in duplicate.json()["detail"]
+    rows = client.get("/api/handcraft/HC-0001/restock-requests").json()
+    assert [(row["source"], row["status"], row["shortfall_qty"], row["note"]) for row in rows] == [
+        ("manual", "pending", qty, "优先补这款"),
+    ]
+    assert db.query(InventoryLog).count() == 0
+
+
 def test_patch_completes_a_filled_shortfall_and_registers_it(client, db):
     _seed_part(db)
     _seed_handcraft(db)

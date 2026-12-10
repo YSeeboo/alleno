@@ -320,7 +320,7 @@
           <span class="acts">
             <n-tag size="small" type="warning" :bordered="false">待补 {{ pendingRestockCount }}</n-tag>
             <n-tag size="small" type="default" :bordered="false">已补 {{ doneRestockCount }}</n-tag>
-            <button class="hc-sbtn hc-sbtn--primary" @click="openManualRestockModal">＋ 手动添加</button>
+            <button class="hc-sbtn hc-sbtn--primary" :disabled="restockLoading" @click="openManualRestockModal">＋ 手动添加</button>
           </span>
         </div>
         <n-data-table
@@ -460,38 +460,14 @@
       </template>
     </n-modal>
 
-    <n-modal v-model:show="manualRestockShow" preset="card" title="手动添加补货项" style="max-width: 480px;">
-      <n-form>
-        <n-form-item label="配件" required>
-          <n-select
-            v-model:value="manualRestockPartId"
-            :options="partOptions"
-            :render-label="renderOptionWithImage"
-            filterable
-            placeholder="选择配件"
-          />
-        </n-form-item>
-        <n-form-item label="差额">
-          <n-input-number
-            v-model:value="manualRestockShortfall"
-            :min="0"
-            :precision="2"
-            placeholder="可选"
-            clearable
-            style="width: 100%;"
-          />
-        </n-form-item>
-        <n-form-item label="备注">
-          <n-input v-model:value="manualRestockNote" type="textarea" :rows="2" placeholder="选填" />
-        </n-form-item>
-      </n-form>
-      <template #footer>
-        <n-space justify="end">
-          <n-button @click="manualRestockShow = false">取消</n-button>
-          <n-button type="primary" :loading="manualRestockSaving" @click="saveManualRestock">提交</n-button>
-        </n-space>
-      </template>
-    </n-modal>
+    <BatchAddDialog
+      v-if="manualRestockOrderId && manualRestockOrderId === String(route.params.id)"
+      scene="restock"
+      :entity-id="manualRestockOrderId"
+      :restock-statuses="restockStatuses"
+      :refresh="refreshAfterManualRestock"
+      @close="manualRestockOrderId = null"
+    />
 
     <HandcraftPickingSimulationModal
       :show="pickingModalShow"
@@ -583,14 +559,13 @@ import { confirmHandcraftLoss } from '@/api/productionLoss'
 import { listParts, updatePart } from '@/api/parts'
 import {
   listHandcraftRestock,
-  createRestock,
   markRestockDone,
   deleteRestock,
   updateRestockShortfall,
 } from '@/api/restock'
 import { listSuppliers, createSupplier } from '@/api/suppliers'
 import { listJewelries } from '@/api/jewelries'
-import { renderNamedImage, renderOptionWithImage } from '@/utils/ui'
+import { renderNamedImage } from '@/utils/ui'
 import ImageUploadModal from '@/components/ImageUploadModal.vue'
 import HandcraftPickingSimulationModal from '@/components/picking/HandcraftPickingSimulationModal.vue'
 import HandcraftPartMergeDialog from '@/components/HandcraftPartMergeDialog.vue'
@@ -681,7 +656,6 @@ const saveCreatedAt = async () => {
 
 const items = ref([])
 const partMap = ref({})
-const partOptions = ref([])
 const showDeliveryImageModal = ref(false)
 const deliveryImagesSaving = ref(false)
 const pendingDeliveryImages = ref([])
@@ -795,14 +769,6 @@ const cellInputRef = ref(null)
 const loadParts = async () => {
   const { data: parts } = await listParts()
   partMap.value = Object.fromEntries(parts.map((part) => [part.id, part]))
-  partOptions.value = parts.map((p) => ({
-    label: `${p.id} ${p.name}`,
-    value: p.id,
-    code: p.id,
-    name: p.name,
-    image: p.image,
-    unit: p.unit,
-  }))
 }
 
 // Picking-derived weights (handcraft_picking_weight table), keyed by part_item_id.
@@ -911,6 +877,7 @@ const toKg = (w, unit) => {
 const restockRows = ref([])
 const restockLoading = ref(false)
 const restockSaving = ref(new Set())
+const restockStatuses = computed(() => Object.fromEntries(restockRows.value.map(row => [row.part_id, row.status])))
 
 async function loadRestock() {
   if (!order.value?.id) return
@@ -1038,42 +1005,21 @@ async function cancelRow(row) {
   }
 }
 
-const manualRestockShow = ref(false)
-const manualRestockPartId = ref(null)
-const manualRestockShortfall = ref(null)
-const manualRestockNote = ref('')
-const manualRestockSaving = ref(false)
+const manualRestockOrderId = ref(null)
 
-function openManualRestockModal() {
-  manualRestockPartId.value = null
-  manualRestockShortfall.value = null
-  manualRestockNote.value = ''
-  manualRestockShow.value = true
+async function openManualRestockModal() {
+  const id = String(route.params.id)
+  if (restockLoading.value || order.value?.id !== id) return
+  try {
+    await loadRestock()
+    if (String(route.params.id) === id) manualRestockOrderId.value = id
+  } catch {
+    // Keep the dialog closed until existing restock statuses have loaded.
+  }
 }
 
-async function saveManualRestock() {
-  if (!manualRestockPartId.value) {
-    message.warning('请选择配件')
-    return
-  }
-  manualRestockSaving.value = true
-  try {
-    const { data: rec } = await createRestock({
-      part_id: manualRestockPartId.value,
-      handcraft_order_id: order.value.id,
-      source: 'manual',
-      note: manualRestockNote.value || null,
-    })
-    if (manualRestockShortfall.value != null) {
-      await updateRestockShortfall(rec.id, manualRestockShortfall.value, rec.revision)
-    }
-    manualRestockShow.value = false
-    await loadRestock()
-  } catch (err) {
-    message.error(err.response?.data?.detail || '添加失败')
-  } finally {
-    manualRestockSaving.value = false
-  }
+async function refreshAfterManualRestock() {
+  await Promise.all([loadRestock(), loadParts()])
 }
 
 const loadData = async () => {

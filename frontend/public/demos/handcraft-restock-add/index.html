@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>手动添加补货项 · 交互预览</title>
+  <link rel="icon" href="../../favicon-white.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="site-head"><strong>ALLENOP</strong><span>交互预览 · 演示数据</span></header>
+  <main>
+    <p class="breadcrumb">手工单 / HC-0012 / 补货配件</p>
+    <h1>手工单详情 <small>HC-0012</small></h1>
+    <section class="order-section" aria-labelledby="restock-title">
+      <header class="section-head">
+        <h2 id="restock-title">补货配件</h2>
+        <span class="tag tag--pending" id="pending-count"></span>
+        <span class="tag" id="done-count"></span>
+        <button type="button" class="primary" id="open-picker">＋ 手动添加</button>
+      </header>
+      <p id="result" role="status" hidden></p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">配件</th><th scope="col">差额</th><th scope="col">状态</th><th scope="col">备注</th></tr></thead>
+          <tbody id="restock-items"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="picker" aria-labelledby="picker-title" aria-describedby="picker-note">
+    <header class="dialog-head">
+      <h2 id="picker-title" tabindex="-1" autofocus>手动添加补货项</h2>
+      <span class="tag">Demo</span>
+      <button type="button" class="icon" data-close aria-label="关闭弹窗">×</button>
+    </header>
+    <form id="restock-form">
+      <div class="dialog-content">
+        <p id="picker-note">勾选需要补货的配件，差额可稍后在补货清单里填写。添加仅登记待补货项，不会变动库存。</p>
+        <div class="split">
+          <section aria-labelledby="catalog-title">
+            <div class="panel-head"><h3 id="catalog-title">配件库</h3><span id="catalog-count"></span></div>
+            <div class="search">
+              <input id="search" type="search" placeholder="搜索配件名称 / 编号" aria-label="搜索配件名称或编号">
+              <label class="selected-only"><input id="selected-only" type="checkbox">只看已选</label>
+            </div>
+            <div id="catalog" class="catalog-scroll"></div>
+          </section>
+          <section class="draft-panel" aria-labelledby="draft-title">
+            <div class="panel-head">
+              <h3 id="draft-title">待添加清单 <small id="draft-count"></small></h3>
+              <button type="button" class="text-button" id="clear-drafts">清空</button>
+            </div>
+            <div id="drafts" class="draft-scroll">
+              <div id="draft-empty" class="empty"><strong>还没有勾选配件</strong><span>在配件库勾选后，可在这里填写差额和备注。</span></div>
+            </div>
+          </section>
+        </div>
+      </div>
+      <footer class="dialog-footer">
+        <span id="selection-summary" aria-live="polite"></span>
+        <div>
+          <button type="button" data-close>取消</button>
+          <button type="submit" class="primary" id="submit-drafts"></button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+</body>
+</html>

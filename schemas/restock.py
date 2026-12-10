@@ -1,8 +1,11 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+RestockShortfallQty = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=4)]
 
 
 class RestockRequestCreate(BaseModel):
@@ -10,6 +13,8 @@ class RestockRequestCreate(BaseModel):
     handcraft_order_id: Optional[str] = None
     source: Literal["picking", "manual"]
     note: Optional[str] = None
+    shortfall_qty: Optional[RestockShortfallQty] = None
+    reject_existing: bool = False
 
 
 class RestockRequestPatch(BaseModel):
@@ -35,7 +40,7 @@ class RestockRequestRead(BaseModel):
 
 class RestockShortfallUpdate(BaseModel):
     # Null means undecided; 0 means no shortage without deleting the source.
-    shortfall_qty: Optional[Decimal] = Field(None, ge=0, max_digits=10, decimal_places=4)
+    shortfall_qty: Optional[RestockShortfallQty] = None
     expected_revision: Optional[int] = Field(None, ge=0)
 
 

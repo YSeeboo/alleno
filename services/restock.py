@@ -38,35 +38,39 @@ def _validate_handcraft(db: Session, hc_id: Optional[str]) -> None:
         raise ValueError("手工单不存在")
 
 
-def _create(db: Session, *, part_id: str, handcraft_order_id: Optional[str], source: str, note: Optional[str]) -> RestockRequest:
+def _create(
+    db: Session, *, part_id: str, handcraft_order_id: Optional[str], source: str,
+    note: Optional[str], shortfall_qty: Optional[Decimal] = None, reject_existing: bool = False,
+) -> RestockRequest:
     _validate_part(db, part_id)
     _validate_handcraft(db, handcraft_order_id)
 
     existing = _get_existing(db, part_id, handcraft_order_id)
-    if existing is not None:
-        if existing.status == "done":
-            raise ValueError("该配件已为此手工单补过货")
-        return existing
+    if existing is None:
+        rec = RestockRequest(
+            part_id=part_id,
+            handcraft_order_id=handcraft_order_id,
+            source=source,
+            status="pending",
+            shortfall_qty=shortfall_qty,
+            note=note,
+        )
+        try:
+            with db.begin_nested():
+                db.add(rec)
+                db.flush()
+        except IntegrityError:
+            existing = _get_existing(db, part_id, handcraft_order_id)
+            if existing is None:
+                raise
+        else:
+            return rec
 
-    rec = RestockRequest(
-        part_id=part_id,
-        handcraft_order_id=handcraft_order_id,
-        source=source,
-        status="pending",
-        note=note,
-    )
-    try:
-        with db.begin_nested():
-            db.add(rec)
-            db.flush()
-    except IntegrityError:
-        existing = _get_existing(db, part_id, handcraft_order_id)
-        if existing is None:
-            raise
-        if existing.status == "done":
-            raise ValueError("该配件已为此手工单补过货")
-        return existing
-    return rec
+    if existing.status == "done":
+        raise ValueError("该配件已为此手工单补过货")
+    if reject_existing:
+        raise ValueError("该配件已在本单待补清单，请在清单中修改差额")
+    return existing
 
 
 def create_from_picking(db: Session, part_id: str, handcraft_order_id: str) -> RestockRequest:
@@ -77,12 +81,15 @@ def create_from_picking(db: Session, part_id: str, handcraft_order_id: str) -> R
                    source="picking", note=None)
 
 
-def create_manual(db: Session, part_id: str, handcraft_order_id: str, note: Optional[str] = None) -> RestockRequest:
-    """Add a manually-typed restock request (from the handcraft detail page).
-    Idempotent like create_from_picking. Note is preserved on insert; for an
-    already-pending pair the existing note is NOT overwritten."""
-    return _create(db, part_id=part_id, handcraft_order_id=handcraft_order_id,
-                   source="manual", note=note)
+def create_manual(
+    db: Session, part_id: str, handcraft_order_id: str, note: Optional[str] = None, *,
+    shortfall_qty: Optional[Decimal] = None, reject_existing: bool = False,
+) -> RestockRequest:
+    """Create with the entered shortage and note; never overwrite a pending record."""
+    return _create(
+        db, part_id=part_id, handcraft_order_id=handcraft_order_id, source="manual",
+        note=note, shortfall_qty=shortfall_qty, reject_existing=reject_existing,
+    )
 
 
 def _lock_requests(db: Session, request_ids: list[int]):
