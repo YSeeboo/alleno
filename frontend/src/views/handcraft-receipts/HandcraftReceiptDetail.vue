@@ -53,7 +53,7 @@
             <n-button v-if="!isPaid()" size="small" type="primary" @click="openAddItemsModal">＋ 添加回收项</n-button>
             <span v-else class="rd-hint">已付款 · 明细已锁定</span>
           </div>
-          <n-data-table v-if="items.length" class="rd-table" :columns="itemColumns" :data="items" :bordered="false" :row-key="row => row.id" :scroll-x="1140" :row-props="summaryHighlight" />
+          <n-data-table v-if="items.length" class="rd-table" :columns="itemColumns" :data="items" :bordered="false" :row-key="row => row.id" :scroll-x="1180" :row-props="summaryHighlight" />
           <n-empty v-else class="rd-empty" :description="isPaid() ? '暂无回收明细' : '暂无回收明细，可添加产出回收或配件退料'" />
           <p v-if="items.length" class="rd-hint rd-table-note">数量为本单实际回收数量；损耗针对来源手工单的差额，不计入本单回收数量。</p>
         </section>
@@ -290,7 +290,7 @@ import {
 import { tsToDateStr, isoToTs } from '@/utils/date'
 import { batchUpdatePartCosts } from '@/api/parts'
 import { confirmHandcraftLoss } from '@/api/productionLoss'
-import { fmtMoney, fmtPrice, parseNum } from '@/utils/ui'
+import { fmtMoney, fmtPrice, parseNum, renderImageThumb } from '@/utils/ui'
 import { receiptSourceExcess } from '@/utils/receiptQuantity'
 import { summarizeHandcraftReceiptDetail } from '@/utils/handcraftReceiptDetail'
 import ImageUploadModal from '@/components/ImageUploadModal.vue'
@@ -701,10 +701,13 @@ const itemColumns = [
   {
     title: '回收项',
     key: 'item_name',
-    minWidth: 180,
+    minWidth: 220,
     render: (row) => h('div', { class: 'rd-product' }, [
-      h('strong', row.item_name || row.item_id),
-      h('small', [row.item_id, row.color].filter(Boolean).join(' · ')),
+      renderImageThumb(row.item_image, row.item_name || row.item_id),
+      h('div', { class: 'rd-product-info' }, [
+        h('strong', row.item_name || row.item_id),
+        h('small', [row.item_id, row.color].filter(Boolean).join(' · ')),
+      ]),
     ]),
   },
   {
@@ -875,7 +878,8 @@ onMounted(async () => {
 .rd-table { border: 1px solid #e8ecee; border-radius: 9px; overflow: hidden; }
 .rd-table :deep(th.n-data-table-th) { background: #fafbfb; color: #667179; font-size: 12px; font-weight: 600; }
 .rd-table :deep(td.n-data-table-td) { padding: 12px 10px; font-size: 12px; }
-.rd-table :deep(.rd-product) { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.rd-table :deep(.rd-product) { display: flex; align-items: center; gap: 8px; }
+.rd-table :deep(.rd-product-info) { display: grid; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
 .rd-table :deep(.rd-product small) { color: #667179; font-size: 11px; }
 .rd-table :deep(.rd-type) { font-size: 10px; border-radius: 4px; padding: 3px 5px; background: #eef1f3; color: #526169; white-space: nowrap; }
 .rd-table :deep(.rd-type.is-output) { background: #e8f3ed; color: #1e7a5a; }

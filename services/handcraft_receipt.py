@@ -377,6 +377,7 @@ def _enrich_receipt(db: Session, receipt: HandcraftReceipt) -> HandcraftReceipt:
             part = db.get(Part, item.item_id)
             if part:
                 item.item_name = part.name
+                item.item_image = part.image
                 item.color = part.color
                 item.is_composite = part.is_composite
         else:
@@ -390,11 +391,13 @@ def _enrich_receipt(db: Session, receipt: HandcraftReceipt) -> HandcraftReceipt:
                 part = db.get(Part, item.item_id)
                 if part:
                     item.item_name = part.name
+                    item.item_image = part.image
                     item.is_composite = part.is_composite
             else:
                 jewelry = db.get(Jewelry, item.item_id)
                 if jewelry:
                     item.item_name = jewelry.name
+                    item.item_image = jewelry.image
                 item.is_composite = False
     return receipt
 

@@ -96,6 +96,45 @@ def test_get_receipt(client, db):
     assert resp.json()["id"] == receipt_id
 
 
+def test_receipt_items_use_catalog_images(client, db):
+    part, jewelry, order, pi, ji = _create_sent_handcraft(db)
+    part.image = "https://img.test/material.png"
+    jewelry.image = "https://img.test/jewelry.png"
+    composite = create_part(db, {"name": "组合产出", "category": "小配件", "is_composite": True})
+    composite_order = create_handcraft_order(
+        db, order.supplier_name,
+        parts=[{"part_id": part.id, "qty": 5}],
+        jewelries=[{"part_id": composite.id, "qty": 5}],
+    )
+    send_handcraft_order(db, composite_order.id)
+    composite_item = db.query(HandcraftJewelryItem).filter_by(handcraft_order_id=composite_order.id).one()
+
+    created = client.post("/api/handcraft-receipts/", json={
+        "supplier_name": order.supplier_name,
+        "items": [
+            {"handcraft_part_item_id": pi.id, "qty": 2},
+            {"handcraft_jewelry_item_id": ji.id, "qty": 2},
+        ],
+    })
+    assert created.status_code == 201
+    receipt_url = f"/api/handcraft-receipts/{created.json()['id']}"
+    added = client.post(f"{receipt_url}/items", json={
+        "items": [{"handcraft_jewelry_item_id": composite_item.id, "qty": 2}],
+    })
+    assert added.status_code == 201
+    assert {row["item_id"]: row["item_image"] for row in added.json()["items"]} == {
+        part.id: part.image, jewelry.id: jewelry.image, composite.id: None,
+    }
+
+    composite.image = "https://img.test/composite.png"
+    db.flush()
+    detail = client.get(receipt_url)
+    assert detail.status_code == 200
+    assert {row["item_id"]: row["item_image"] for row in detail.json()["items"]} == {
+        part.id: part.image, jewelry.id: jewelry.image, composite.id: composite.image,
+    }
+
+
 def test_get_receipt_not_found(client, db):
     resp = client.get("/api/handcraft-receipts/HR-9999")
     assert resp.status_code == 404
