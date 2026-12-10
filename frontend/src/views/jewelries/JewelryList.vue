@@ -41,9 +41,12 @@
     <!-- Table -->
     <n-spin :show="loading">
       <div class="table-wrap" v-if="tableData.length > 0 || loading">
-        <n-data-table :columns="columns" :data="tableData" :bordered="false" :row-key="(r) => r.id" />
+        <n-data-table :columns="columns" :data="tableData" :bordered="false" :scroll-x="1120" :row-key="(r) => r.id" :row-props="tableRowProps" />
       </div>
       <n-empty v-else-if="!loading" description="暂无数据" style="margin: 40px 0;" />
+      <p v-if="groupCount" class="group-hint">
+        <ChevronForward class="group-hint-icon" aria-hidden="true" />点击编号左侧的小箭头，展开或收起同系列饰品。
+      </p>
     </n-spin>
 
     <!-- Create / Edit Modal -->
@@ -143,6 +146,7 @@
 import { ref, reactive, computed, onDeactivated, onUnmounted, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage, useDialog } from 'naive-ui'
+import { ChevronForward } from '@vicons/ionicons5'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { invalidateRetainedList, useRetainedList } from '@/composables/useRetainedList'
 import {
@@ -151,7 +155,7 @@ import {
 } from 'naive-ui'
 import { listJewelries, createJewelry, updateJewelry, updateJewelryStatus, deleteJewelry, copyJewelry, addJewelrySibling } from '@/api/jewelries'
 import { batchGetStock } from '@/api/inventory'
-import { renderNamedImage, fmtMoney, fmtPrice, parseNum } from '@/utils/ui'
+import { renderImageThumb, fmtMoney, fmtPrice, parseNum } from '@/utils/ui'
 import { jewelryCategoryOptions as categoryOptions, jewelryUnitOptions as unitOptions, isJewelryType, jewelryCategoryLabel } from '@/utils/jewelryOptions'
 import { useAuthStore } from '@/stores/auth'
 import ImageUploadModal from '../../components/ImageUploadModal.vue'
@@ -208,22 +212,34 @@ const displayRows = computed(() => {
     members.sort((a, b) => a.id.localeCompare(b.id))
     const header = members.find((m) => m.id === gid) || members[0]
     const children = members.filter((m) => m.id !== header.id)
-    out.push({ ...header, _isHeader: true, _group: gid, _children: children })
+    out.push({ ...header, _group: gid, _children: children })
   }
-  for (const s of singles) out.push({ ...s, _isHeader: false, _group: null, _children: [] })
+  for (const s of singles) out.push({ ...s, _group: null, _children: [] })
   out.sort((a, b) => a.id.localeCompare(b.id))
   return out
 })
 const groupCount = computed(() => displayRows.value.filter((r) => r._children.length > 0).length)
+const expandedGroups = reactive(new Set())
+
+function toggleGroup(group) {
+  if (expandedGroups.has(group)) expandedGroups.delete(group)
+  else expandedGroups.add(group)
+}
 
 const tableData = computed(() => {
   const out = []
   for (const r of displayRows.value) {
     out.push(r)
-    for (const c of r._children) out.push({ ...c, _isChild: true })
+    if (expandedGroups.has(r._group)) {
+      r._children.forEach((child, index) => {
+        out.push({ ...child, _isChild: true, _isLastChild: index === r._children.length - 1 })
+      })
+    }
   }
   return out
 })
+
+const tableRowProps = (row) => ({ class: { 'jw-child-row': row._isChild, 'jw-last-child': row._isLastChild } })
 
 // Inline editing for price cells
 const inlineEditing = ref({}) // key: `${row.id}_${field}`
@@ -447,7 +463,8 @@ const toggleStatus = async (row) => {
   const newStatus = row.status === 'active' ? 'inactive' : 'active'
   try {
     await updateJewelryStatus(row.id, newStatus)
-    row.status = newStatus
+    const base = rows.value.find((r) => r.id === row.id)
+    if (base) base.status = newStatus
   } catch (_) {
     await load()
   }
@@ -473,18 +490,40 @@ const columns = [
   {
     title: '编号',
     key: 'id',
-    width: 170,
-    render: (row) => h('span', { class: 'cell-id' }, row.id),
+    width: 156,
+    className: 'jw-id-col',
+    render: (row) => {
+      const childCount = row._children?.length ?? 0
+      if (!childCount) {
+        return h('span', { class: 'jw-sku' }, [h('span', { class: 'jw-sku-space', 'aria-hidden': 'true' }), row.id])
+      }
+      const expanded = expandedGroups.has(row._group)
+      const action = expanded ? '收起' : '展开'
+      return h('button', {
+        type: 'button',
+        class: 'jw-sku jw-sku-toggle',
+        'aria-expanded': expanded,
+        'aria-label': `${row.id} ${action} ${row.name} 的 ${childCount} 件同系列饰品`,
+        title: `${action}同系列`,
+        onClick: () => toggleGroup(row._group),
+      }, [h(ChevronForward, { class: 'jw-chevron', 'aria-hidden': 'true' }), row.id])
+    },
   },
   {
     title: '饰品',
     key: 'name',
     minWidth: 200,
     render: (row) => {
-      const nodes = [renderNamedImage(row.name, row.image, row.name)]
-      if (row._isHeader && row._children.length)
-        nodes.push(h('span', { class: 'jw-count-pill' }, `同款×${row._children.length}`))
-      return h('div', { class: 'jw-name' }, nodes)
+      const childCount = row._children?.length ?? 0
+      const count = childCount ? `另有 ${childCount} 款` : ''
+      const metadata = (isMobile.value ? [row.color, count] : [count]).filter(Boolean).join(' · ')
+      return h('div', { class: 'jw-product' }, [
+        renderImageThumb(row.image, row.name, row._isChild ? 32 : 40),
+        h('div', { class: 'jw-product-text' }, [
+          h('div', { class: 'jw-product-name' }, row.name),
+          metadata ? h('div', { class: 'jw-product-meta' }, metadata) : null,
+        ]),
+      ])
     },
   },
   { title: '类目', key: 'category', render: (row) => jewelryCategoryLabel(row.category) },
@@ -761,16 +800,26 @@ onUnmounted(() => clearTimeout(_searchTimer))
   overflow: hidden;
 }
 
-/* ── Table cell styles ── */
-.cell-id {
-  font-size: 12.5px;
-  color: #6b7280;
-  font-variant-numeric: tabular-nums;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+.table-wrap:has(+ .group-hint) {
+  margin-bottom: 0;
 }
 
+.group-hint {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 28px 28px;
+  color: #66707B;
+  font-size: 12px;
+}
+
+.group-hint-icon {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+}
+
+/* ── Table cell styles ── */
 .mono {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
@@ -799,21 +848,141 @@ onUnmounted(() => clearTimeout(_searchTimer))
 }
 
 /* ── Style group styles ── */
-.jw-count-pill {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 5px;
-  background: #EEF1F4;
-  color: #475569;
-  margin-left: 8px;
-  white-space: nowrap;
+.table-wrap :deep(th.jw-id-col) {
+  padding-left: 42px;
 }
 
-.jw-name {
-  display: inline-flex;
+.table-wrap :deep(td.jw-id-col) {
+  position: relative;
+  padding: 6px 8px 6px 10px;
+}
+
+.table-wrap :deep(.jw-sku) {
+  display: flex;
   align-items: center;
   gap: 8px;
+  padding: 0 8px;
+  color: #4F5B69;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.table-wrap :deep(.jw-sku-toggle) {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.table-wrap :deep(.jw-sku-toggle:hover),
+.table-wrap :deep(.jw-sku-toggle:focus-visible) {
+  background: #F0F2F4;
+  color: #1A1D21;
+}
+
+.table-wrap :deep(.jw-sku-toggle:focus-visible) {
+  outline: 2px solid #1E7A5A;
+  outline-offset: 2px;
+}
+
+.table-wrap :deep(.jw-chevron),
+.table-wrap :deep(.jw-sku-space) {
+  flex: 0 0 16px;
+  width: 16px;
+}
+
+.table-wrap :deep(.jw-chevron) {
+  height: 16px;
+  color: #77818D;
+}
+
+.table-wrap :deep(.jw-sku-toggle[aria-expanded="true"] .jw-chevron) {
+  transform: rotate(90deg);
+  color: #1A1D21;
+}
+
+.table-wrap :deep(.jw-product) {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.table-wrap :deep(.jw-product-text) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.table-wrap :deep(.jw-product-name) {
+  font-weight: 580;
+}
+
+.table-wrap :deep(.jw-product-meta) {
+  margin-top: 2px;
+  color: #66707B;
+  font-size: 11px;
+}
+
+.table-wrap :deep(.jw-child-row) {
+  --n-merged-td-color: #FAFBFC;
+  --n-merged-td-color-hover: #F4F6F8;
+}
+
+.table-wrap :deep(.jw-child-row .jw-id-col::before),
+.table-wrap :deep(.jw-child-row .jw-id-col::after) {
+  position: absolute;
+  left: 26px;
+  content: '';
+  pointer-events: none;
+}
+
+.table-wrap :deep(.jw-child-row .jw-id-col::before) {
+  top: 0;
+  bottom: -1px;
+  border-left: 1px solid #CBD2D8;
+}
+
+.table-wrap :deep(.jw-child-row .jw-id-col::after) {
+  top: 50%;
+  width: 10px;
+  border-top: 1px solid #CBD2D8;
+}
+
+.table-wrap :deep(.jw-last-child .jw-id-col::before) {
+  bottom: 50%;
+}
+
+.table-wrap :deep(.jw-child-row .jw-product) {
+  padding-left: 10px;
+}
+
+.table-wrap :deep(.jw-child-row .jw-product-name) {
+  font-weight: 450;
+}
+
+@media (max-width: 768px) {
+  .page-top {
+    padding: 36px 0 0;
+  }
+
+  .filter-row {
+    padding-inline: 0;
+  }
+
+  .search-wrap {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .stat-strip,
+  .table-wrap,
+  .group-hint {
+    margin-inline: 0;
+  }
 }
 
 </style>

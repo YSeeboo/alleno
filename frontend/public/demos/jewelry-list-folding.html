@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>饰品管理 · 同系列折叠 Demo | ALLENOP</title>
+  <link rel="icon" href="../favicon.png">
+  <style>
+    :root { --surface: #fff; --bg: #f6f7f8; --ink: #1a1d21; --muted: #66707b; --line: #e8eaed; --green: #1e7a5a; --danger: #b64145; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+    .icon { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+    .rail { position: fixed; inset: 0 auto 0 0; z-index: 1; width: 60px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; background: #11151c; color: #a7afb9; }
+    .rail img { width: 24px; height: 24px; object-fit: contain; margin-bottom: 22px; }
+    .rail span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; }
+    .rail .current { background: #243e35; color: #8bd7b5; }
+    main { margin: 0 0 0 60px; padding: 30px clamp(24px, 4vw, 56px) 36px; max-width: 1560px; }
+    .topline, .page-head, .tools, .filters, .chips, .header-actions { display: flex; align-items: center; gap: 10px; }
+    .topline { justify-content: space-between; color: var(--muted); font-size: 12px; }
+    .demo-note { color: var(--muted); font-size: 11px; letter-spacing: .04em; }
+    .page-head { justify-content: space-between; gap: 14px; margin: 10px 0 20px; }
+    h1 { margin: 0 0 4px; font-size: 26px; line-height: 1.25; }
+    .summary { margin: 0; color: var(--muted); font-size: 12px; }
+    .action, .chip, input[type="search"], select { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+    .action { padding: 8px 12px; white-space: nowrap; }
+    .action.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+    .stats div { padding: 12px 18px; }
+    .stats div + div { border-left: 1px solid var(--line); }
+    .stats dt { color: var(--muted); font-size: 12px; }
+    .stats dd { margin: 2px 0 0; font-size: 24px; line-height: 1.25; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .low { color: var(--danger); }
+    .tools { justify-content: space-between; flex-wrap: wrap; margin: 17px 0 11px; }
+    .chips { gap: 6px; flex-wrap: wrap; }
+    .chip { padding: 5px 13px; border-radius: 999px; color: var(--muted); }
+    .chip:hover { border-color: #b8c1cb; }
+    .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+    input[type="search"], select { min-height: 34px; padding: 6px 10px; }
+    input[type="search"] { width: 180px; min-width: 0; }
+    .table-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+    table { width: 100%; min-width: 1000px; border-collapse: collapse; table-layout: fixed; text-align: left; }
+    .col-sku { width: 156px; }
+    .col-category, .col-color { width: 74px; }
+    .col-unit, .col-stock { width: 76px; }
+    .col-price, .col-status { width: 82px; }
+    .col-actions { width: 71px; }
+    th, td { padding: 0 12px; white-space: nowrap; }
+    th { height: 42px; background: #fafbfc; color: #57616c; font-size: 12px; font-weight: 550; }
+    td { height: 64px; border-top: 1px solid var(--line); }
+    .numeric { text-align: right; font-variant-numeric: tabular-nums; }
+    .sku-col { padding-left: 43px; }
+    .sku-cell { position: relative; padding: 0 8px 0 10px; }
+    .sku { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 46px; padding: 0 8px; color: #4f5b69; border: 0; border-radius: 6px; background: transparent; text-align: left; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .sku .chevron, .sku-space { width: 16px; flex: 0 0 16px; }
+    .chevron { height: 16px; color: #77818d; transition: transform .15s ease; }
+    .sku-toggle:hover, .sku-toggle:focus-visible { color: var(--ink); background: #f0f2f4; }
+    .sku-toggle[aria-expanded="true"] .chevron { transform: rotate(90deg); color: var(--ink); }
+    .product { display: flex; align-items: center; gap: 11px; }
+    .product .thumb { display: block; width: 40px; height: 40px; flex: none; border-radius: 7px; background: #f4f0e9; object-fit: cover; }
+    .silver .thumb { filter: saturate(.2); }
+    .rose .thumb { filter: hue-rotate(-28deg) saturate(.8); }
+    .product-text { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+    .product-name { display: block; font-weight: 580; }
+    .product-meta { margin-top: 2px; color: var(--muted); font-size: 11px; }
+    .mobile-color { display: none; }
+    .variant td { height: 52px; border-top-color: #eef0f2; background: #fafbfc; }
+    .variant .sku-cell::before { content: ""; position: absolute; left: 25px; top: 0; bottom: 0; border-left: 1px solid #cbd2d8; }
+    .variant .sku-cell::after { content: ""; position: absolute; top: 50%; left: 25px; width: 10px; border-top: 1px solid #cbd2d8; }
+    .variant.last .sku-cell::before { bottom: 50%; }
+    .variant .product { padding-left: 10px; }
+    .variant .thumb { width: 32px; height: 32px; }
+    .variant .product-name { font-weight: 450; }
+    .status { color: var(--green); white-space: nowrap; }
+    .status.off { color: var(--muted); }
+    .status::before { display: inline-block; width: 5px; height: 5px; margin: 0 5px 2px 0; border-radius: 50%; background: currentColor; content: ""; }
+    .row-actions { color: var(--muted); text-align: center; letter-spacing: 3px; }
+    .empty { padding: 28px; text-align: center; color: var(--muted); }
+    .tip { display: flex; align-items: center; gap: 5px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+    .tip .icon { width: 14px; height: 14px; }
+    @media (prefers-reduced-motion: reduce) { .chevron { transition: none; } }
+    @media (max-width: 700px) {
+      .rail { display: none; }
+      main { margin: 0; padding: 18px 12px; }
+      .header-actions .action:not(.primary) { display: none; }
+      .stats div { padding: 10px 11px; }
+      .tools { align-items: stretch; }
+      .filters { width: 100%; }
+      input[type="search"] { flex: 1; }
+      table { min-width: 0; }
+      .wide { display: none; }
+      .col-sku { width: 124px; }
+      .col-stock { width: 57px; }
+      th, td { padding: 0 8px; }
+      .sku-cell { padding-left: 3px; }
+      .sku-col { padding-left: 33px; }
+      .variant .sku-cell::before, .variant .sku-cell::after { left: 18px; }
+      .product { gap: 7px; }
+      .product .thumb { width: 32px; height: 32px; }
+      .mobile-color { display: inline; }
+      .variant .product { padding-left: 4px; }
+      .variant .thumb { width: 28px; height: 28px; }
+    }
+  </style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0">
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8M5 10v10h14V10M10 20v-7h4v7"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+    <symbol id="diamond" viewBox="0 0 24 24"><path d="m3 10 4-5h10l4 5-9 10zM3 10h18M7 5l5 15 5-15"/></symbol>
+    <symbol id="orders" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6m-6 4h6m-6 4h3"/></symbol>
+    <symbol id="stock" viewBox="0 0 24 24"><path d="M4 9h16v11H4zM3 5h18v4H3zM10 13h4"/></symbol>
+    <symbol id="pearl-ring" viewBox="0 0 40 40">
+      <ellipse cx="20" cy="30" rx="11" ry="2.5" fill="#dfd6c7"/>
+      <ellipse cx="20" cy="22" rx="11" ry="8" fill="none" stroke="#a88648" stroke-width="1.6" transform="rotate(-20 20 22)"/>
+      <ellipse cx="20" cy="22" rx="9" ry="6" fill="none" stroke="#d0ad64" transform="rotate(-20 20 22)"/>
+      <circle cx="19" cy="13" r="4.5" fill="#fffdf6" stroke="#c7bca6"/>
+    </symbol>
+  </svg>
+  <aside class="rail" aria-hidden="true">
+    <img src="../favicon-white.png" alt="">
+    <span><svg class="icon"><use href="#home"/></svg></span>
+    <span><svg class="icon"><use href="#grid"/></svg></span>
+    <span class="current"><svg class="icon"><use href="#diamond"/></svg></span>
+    <span><svg class="icon"><use href="#orders"/></svg></span>
+    <span><svg class="icon"><use href="#stock"/></svg></span>
+  </aside>
+  <main>
+    <div class="topline"><span>商品 / 饰品管理</span><span class="demo-note">界面预览 · 示例数据</span></div>
+    <header class="page-head">
+      <div><h1>饰品管理</h1><p class="summary" id="summary"></p></div>
+      <div class="header-actions" aria-hidden="true"><span class="action">结构批量创建</span><span class="action primary">新增饰品</span></div>
+    </header>
+    <dl class="stats" aria-label="饰品统计">
+      <div><dt>饰品总数</dt><dd id="total"></dd></div>
+      <div><dt>低库存预警</dt><dd class="low" id="low-stock"></dd></div>
+      <div><dt>已停用</dt><dd id="inactive"></dd></div>
+    </dl>
+    <div class="tools">
+      <div class="chips" aria-label="按类目筛选">
+        <button type="button" class="chip" data-category="" aria-pressed="true">全部</button>
+        <button type="button" class="chip" data-category="耳饰" aria-pressed="false">耳饰</button>
+        <button type="button" class="chip" data-category="项链" aria-pressed="false">项链</button>
+        <button type="button" class="chip" data-category="手链" aria-pressed="false">手链</button>
+        <button type="button" class="chip" data-category="戒指" aria-pressed="false">戒指</button>
+      </div>
+      <div class="filters">
+        <input type="search" id="search" aria-label="搜索饰品" placeholder="搜索饰品名称">
+        <select id="status" aria-label="筛选状态"><option value="">筛选状态</option><option value="active">启用</option><option value="inactive">停用</option></select>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table aria-label="饰品列表">
+        <colgroup>
+          <col class="col-sku"><col><col class="wide col-category"><col class="wide col-color"><col class="wide col-unit">
+          <col class="wide col-price" span="3"><col class="col-stock"><col class="wide col-status"><col class="wide col-actions">
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col" class="sku-col">编号</th><th scope="col">饰品</th><th scope="col" class="wide">类目</th><th scope="col" class="wide">颜色</th><th scope="col" class="wide">计量单位</th>
+            <th scope="col" class="wide numeric">零售价</th><th scope="col" class="wide numeric">批发价</th><th scope="col" class="wide numeric">总成本</th><th scope="col" class="numeric">当前库存</th>
+            <th scope="col" class="wide">状态</th><th scope="col" class="wide row-actions">操作</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" class="empty" hidden>没有符合条件的饰品</p>
+    </div>
+    <p class="tip"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>点击编号左侧的小箭头，展开或收起同系列饰品。</p>
+  </main>
+  <script>
+    const photos = {
+      pearl: 'assets/pearl-necklace.svg',
+      drops: 'order-fulfillment/earrings.svg',
+      chain: 'order-fulfillment/chain.svg',
+    }
+    const groups = [
+      { id: 'SP-00031', name: '星愿珍珠项链', category: '项链', unit: '条', photo: 'pearl', retail: 89, wholesale: 52, cost: 23.8,
+        items: [{ color: '浅金色', stock: 42 }, { suffix: '-S', color: '银色', stock: 18, tone: 'silver' }, { suffix: '-R', color: '玫瑰金', stock: 7, tone: 'rose' }] },
+      { id: 'SP-00044', name: '月光珍珠耳环', category: '耳饰', unit: '对', photo: 'drops', retail: 59, wholesale: 33, cost: 15.2,
+        items: [{ color: '金色', stock: 36 }, { suffix: '-S', color: '银色', stock: 24, tone: 'silver' }] },
+      { id: 'SP-00058', name: '细链锁骨项链', category: '项链', unit: '条', photo: 'chain', retail: 48, wholesale: 28, cost: 11.5,
+        items: [{ color: '金色', stock: 65 }, { suffix: '-S', color: '银色', stock: 21, tone: 'silver' }, { suffix: '-R', color: '玫瑰金', stock: 12, tone: 'rose', active: false }] },
+      { id: 'SP-00062', name: '星点手链', category: '手链', unit: '条', photo: 'chain', retail: 39, wholesale: 22, cost: 8.6,
+        items: [{ color: '银色', stock: 8, tone: 'silver' }] },
+      { id: 'SP-00073', name: '叠戴珍珠戒指', category: '戒指', unit: '个', photo: 'ring', retail: 36, wholesale: 20, cost: 7.4,
+        items: [{ color: '金色', stock: 29 }] },
+    ]
+
+    const rows = document.querySelector('#rows')
+    const search = document.querySelector('#search')
+    const status = document.querySelector('#status')
+    const chips = document.querySelector('.chips')
+    const expanded = new Set()
+    let category = ''
+
+    function renderRow(group, item, childCount = 0, variant = false, last = false) {
+      const id = group.id + (item.suffix || '')
+      const active = item.active !== false
+      const open = expanded.has(group.id)
+      const action = open ? '收起' : '展开'
+      const sku = childCount
+        ? `<button type="button" class="sku sku-toggle" data-group="${group.id}" aria-expanded="${open}" aria-label="${id} ${action} ${group.name} 同系列" title="${action}同系列"><svg class="icon chevron" aria-hidden="true"><use href="#chevron"/></svg>${id}</button>`
+        : `<span class="sku"><span class="sku-space" aria-hidden="true"></span>${id}</span>`
+      const thumbnail = group.photo === 'ring'
+        ? '<svg class="thumb" aria-hidden="true"><use href="#pearl-ring"/></svg>'
+        : `<img class="thumb" src="${photos[group.photo]}" alt="">`
+      return `<tr class="${variant ? 'variant' : ''} ${last ? 'last' : ''}">
+        <td class="sku-cell">${sku}</td>
+        <td><div class="product ${item.tone || ''}">
+          ${thumbnail}
+          <div class="product-text">
+            <span class="product-name">${group.name}</span>
+            <div class="product-meta"><span class="mobile-color">${item.color}${childCount ? ' · ' : ''}</span>${childCount ? `另有 ${childCount} 款` : ''}</div>
+          </div>
+        </div></td>
+        <td class="wide">${group.category}</td><td class="wide">${item.color}</td><td class="wide">${group.unit}</td>
+        <td class="wide numeric">${group.retail.toFixed(2)}</td><td class="wide numeric">${group.wholesale.toFixed(2)}</td><td class="wide numeric">${group.cost.toFixed(2)}</td>
+        <td class="numeric ${item.stock < 10 ? 'low' : ''}">${item.stock}</td>
+        <td class="wide"><span class="status ${active ? '' : 'off'}">${active ? '启用' : '停用'}</span></td>
+        <td class="wide row-actions" aria-hidden="true">→ ⋯</td>
+      </tr>`
+    }
+
+    function render() {
+      const keyword = search.value.trim().toLowerCase()
+      const matches = groups.map(group => ({
+        ...group,
+        items: group.items.filter(item => {
+          const matchesCategory = !category || group.category === category
+          const matchesStatus = !status.value || (item.active === false ? 'inactive' : 'active') === status.value
+          const searchable = `${group.name} ${group.id}${item.suffix || ''}`.toLowerCase()
+          return matchesCategory && matchesStatus && searchable.includes(keyword)
+        }),
+      })).filter(group => group.items.length)
+      rows.innerHTML = matches.map(group => {
+        const [representative, ...variants] = group.items
+        const header = renderRow(group, representative, variants.length)
+        if (!expanded.has(group.id)) return header
+        return header + variants.map((item, index) => renderRow(group, item, 0, true, index === variants.length - 1)).join('')
+      }).join('')
+
+      const items = matches.flatMap(group => group.items)
+      const groupCount = matches.filter(group => group.items.length > 1).length
+      document.querySelector('#summary').textContent = `共 ${items.length} 件饰品 · ${groupCount} 个款式组`
+      document.querySelector('#total').textContent = items.length
+      document.querySelector('#low-stock').textContent = items.filter(item => item.stock < 10).length
+      document.querySelector('#inactive').textContent = items.filter(item => item.active === false).length
+      document.querySelector('#empty').hidden = items.length > 0
+    }
+
+    rows.addEventListener('click', event => {
+      const toggle = event.target.closest('.sku-toggle')
+      if (!toggle) return
+      const group = toggle.dataset.group
+      const restoreFocus = document.activeElement === toggle
+      if (expanded.has(group)) expanded.delete(group)
+      else expanded.add(group)
+      render()
+      if (restoreFocus) rows.querySelector(`[data-group="${group}"]`).focus({ preventScroll: true })
+    })
+    chips.addEventListener('click', event => {
+      const selected = event.target.closest('button')
+      if (!selected) return
+      category = selected.dataset.category
+      for (const chip of chips.querySelectorAll('button')) chip.setAttribute('aria-pressed', chip === selected)
+      render()
+    })
+    search.addEventListener('input', render)
+    status.addEventListener('change', render)
+    render()
+  </script>
+</body>
+</html>
