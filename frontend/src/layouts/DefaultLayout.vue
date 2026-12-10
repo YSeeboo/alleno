@@ -86,7 +86,7 @@ import { isHandcraftRoute } from '@/utils/handcraftNavigation'
 
 const router = useRouter()
 const route = useRoute()
-const collapsed = ref(false)
+const collapsed = ref(true)
 const authStore = useAuthStore()
 const { isMobile } = useIsMobile()
 const pageContent = ref(null)
@@ -110,8 +110,8 @@ watch(() => route.matched.at(-1), async (to, from, onCleanup) => {
 })
 
 watch(isMobile, (mobile) => {
-  collapsed.value = mobile
-}, { immediate: true })
+  if (mobile) collapsed.value = true
+})
 
 const username = computed(() => authStore.user?.owner || authStore.user?.username || '')
 const userInitial = computed(() => (username.value || '?').trim().charAt(0).toUpperCase())
