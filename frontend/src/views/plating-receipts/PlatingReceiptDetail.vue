@@ -217,7 +217,7 @@
 
     <!-- Add Items Modal -->
     <n-modal v-model:show="addItemsModalVisible" preset="card" :title="`增加回收配件（${receipt?.vendor_name}）`" :style="{ width: isMobile ? '95vw' : '800px' }">
-      <p>含已结清来源，允许按实际数量超收；本单已有来源请直接修改原明细数量。</p>
+      <p>仅显示尚未结清的来源，允许按实际数量超收。本单已有来源请直接修改原明细数量。</p>
       <div class="rd-add-filters">
         <n-input
           v-model:value="addItemsFilterKeyword"
@@ -335,7 +335,7 @@ import { listPendingReceiveItems } from '@/api/plating'
 import { batchUpdatePartCosts } from '@/api/parts'
 import { confirmPlatingLoss } from '@/api/productionLoss'
 import { renderImageThumb, renderNamedImage, fmtMoney, fmtPrice, parseNum } from '@/utils/ui'
-import { remainingQuantity, sourceBalance, receiptSourceExcess } from '@/utils/receiptQuantity'
+import { remainingQuantity, receiptSourceExcess } from '@/utils/receiptQuantity'
 import ImageUploadModal from '@/components/ImageUploadModal.vue'
 import { summarizePlatingReceipt } from '@/utils/platingReceiptDetail'
 
@@ -879,7 +879,7 @@ const fetchAddItemsPending = async () => {
   addItemsFetchError.value = false
   try {
     const existingPoiIds = receipt.value.items.map((i) => i.plating_order_item_id).filter(Boolean)
-    const params = { supplier_name: receipt.value.vendor_name, include_settled: true }
+    const params = { supplier_name: receipt.value.vendor_name }
     if (existingPoiIds.length > 0) params.exclude_item_ids = existingPoiIds
     if (addItemsFilterKeyword.value) params.part_keyword = addItemsFilterKeyword.value
     if (addItemsFilterDateOn.value) {
@@ -1007,7 +1007,7 @@ const addItemsColumns = [
     width: 100,
     render: (r) => r.created_at ? new Date(r.created_at).toLocaleDateString('zh-CN') : '-',
   },
-  { title: '未收 / 超出', key: 'remaining', width: 130, render: sourceBalance },
+  { title: '未收', key: 'remaining', width: 130, render: getAddRemaining },
   {
     title: '本次回收',
     key: 'input_qty',

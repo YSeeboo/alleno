@@ -42,7 +42,12 @@ export function summarizePlatingDetail(items) {
   }
 }
 
-export function canLinkPlatingReceipt(order, item) {
+export function canUnlinkPlatingReceipt(order, item) {
   return !!order && !order.archived_at && ['processing', 'completed'].includes(order.status)
     && ['电镀中', '已收回'].includes(item.status)
+}
+
+export function canLinkPlatingReceipt(order, item) {
+  return canUnlinkPlatingReceipt(order, item) && item.status === '电镀中'
+    && platingReceiptQuantities(item).remaining > 0
 }

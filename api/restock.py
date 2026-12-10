@@ -7,8 +7,7 @@ from api._errors import service_errors
 from database import get_db
 from schemas.restock import (
     RestockHistoryItem,
-    RestockMarkPartDoneRequest,
-    RestockMarkPartDoneResponse,
+    RestockRegistrationRequest,
     RestockRequestCreate,
     RestockRequestPatch,
     RestockRequestRead,
@@ -22,7 +21,7 @@ from services.restock import (
     list_history,
     list_pending_summary,
     mark_done,
-    mark_part_done,
+    register_restock,
     update_shortfall,
 )
 
@@ -46,7 +45,7 @@ def api_create_restock(payload: RestockRequestCreate, db: Session = Depends(get_
 def api_mark_done(request_id: int, payload: RestockRequestPatch, db: Session = Depends(get_db)):
     # The schema fixes status to literal "done" so we don't need to branch.
     with service_errors():
-        return mark_done(db, request_id)
+        return mark_done(db, request_id, payload.expected_revision)
 
 
 @router.put("/{request_id}/shortfall", response_model=RestockRequestRead)
@@ -56,7 +55,7 @@ def api_update_shortfall(
     db: Session = Depends(get_db),
 ):
     with service_errors():
-        return update_shortfall(db, request_id, payload.shortfall_qty)
+        return update_shortfall(db, request_id, payload.shortfall_qty, payload.expected_revision)
 
 
 @router.delete("/{request_id}", status_code=204)
@@ -65,11 +64,10 @@ def api_delete_pending(request_id: int, db: Session = Depends(get_db)):
         delete_pending(db, request_id)
 
 
-@router.post("/mark-part-done", response_model=RestockMarkPartDoneResponse)
-def api_mark_part_done(payload: RestockMarkPartDoneRequest, db: Session = Depends(get_db)):
+@router.post("/registrations", response_model=list[RestockRequestRead])
+def api_register_restock(payload: RestockRegistrationRequest, db: Session = Depends(get_db)):
     with service_errors():
-        count = mark_part_done(db, payload.part_id)
-    return RestockMarkPartDoneResponse(updated=count)
+        return register_restock(db, [(item.request_id, item.qty, item.expected_revision) for item in payload.items])
 
 
 @router.get("/summary", response_model=list[RestockSummaryItem])

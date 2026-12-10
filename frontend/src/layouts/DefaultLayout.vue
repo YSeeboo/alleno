@@ -76,6 +76,7 @@ import HandcraftIcon from '@/components/icons/HandcraftIcon.vue'
 import SortingIcon from '@/components/icons/SortingIcon.vue'
 import JewelryStructureIcon from '@/components/icons/JewelryStructureIcon.vue'
 import OrderIcon from '@/components/icons/OrderIcon.vue'
+import ShipmentIcon from '@/components/icons/ShipmentIcon.vue'
 import InventoryLogIcon from '@/components/icons/InventoryLogIcon.vue'
 import RestockIcon from '@/components/icons/RestockIcon.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -127,7 +128,7 @@ const allFlatItems = [
   { label: '结构与搭配', key: 'jewelry-structures', icon: icon(JewelryStructureIcon), perm: 'parts' },
   { label: '订单管理', key: 'orders', icon: icon(OrderIcon), perm: 'orders' },
   { label: '库存备货', key: 'stock-readiness', icon: icon(ArchiveOutline), perm: 'orders' },
-  { label: '出货管理', key: 'shipments', icon: icon(CartOutline), perm: 'orders' },
+  { label: '出货管理', key: 'shipments', icon: icon(ShipmentIcon), perm: 'orders' },
   { label: '配件采购', key: 'purchase-orders', icon: icon(CartOutline), perm: 'purchase_orders' },
   { label: '待补货清单', key: 'restock', icon: icon(RestockIcon), perm: ['handcraft', 'restock'] },
   { label: '电镀管理', key: 'plating-management', icon: icon(PlatingIcon), perm: 'plating' },
@@ -165,7 +166,7 @@ const allGroupedItems = [
     children: [
       { label: '订单管理', key: 'orders', icon: icon(OrderIcon), perm: 'orders' },
       { label: '库存备货', key: 'stock-readiness', icon: icon(ArchiveOutline), perm: 'orders' },
-      { label: '出货管理', key: 'shipments', icon: icon(CartOutline), perm: 'orders' },
+      { label: '出货管理', key: 'shipments', icon: icon(ShipmentIcon), perm: 'orders' },
       { label: '配件采购', key: 'purchase-orders', icon: icon(CartOutline), perm: 'purchase_orders' },
       { label: '待补货清单', key: 'restock', icon: icon(RestockIcon), perm: ['handcraft', 'restock'] },
       { label: '电镀管理', key: 'plating-management', icon: icon(PlatingIcon), perm: 'plating' },

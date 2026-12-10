@@ -21,16 +21,15 @@ test('source balances clamp remaining and explicitly label settlement excess', (
   assert.equal(sourceBalance({ qty: 10, received_qty: 8 }), 2)
 })
 
-test('new plating receipts hide settled sources while receipt quantities still allow actual over-receipts', () => {
+test('handcraft and plating receipt pickers use pending sources but allow actual over-receipts', () => {
   for (const name of ['plating', 'handcraft']) {
     for (const view of ['Create', 'Detail']) {
       const title = name[0].toUpperCase() + name.slice(1)
       const splitDetail = name === 'handcraft' && view === 'Detail'
       const path = splitDetail ? 'handcraft-receipts/AddHandcraftReceiptItems.vue' : `${name}-receipts/${title}Receipt${view}.vue`
       const source = readFileSync(new URL(`../src/views/${path}`, import.meta.url), 'utf8')
-      if (name === 'plating' && view === 'Create') assert.doesNotMatch(source, /include_settled: true/)
-      else if (splitDetail) assert.match(source, /listHandcraftPendingReceiveItems\(handcraftReceiptSourceParams\(props\.receipt\)\)/)
-      else assert.match(source, /include_settled: true/)
+      assert.doesNotMatch(source, /include_settled:\s*true/)
+      if (splitDetail) assert.match(source, /listHandcraftPendingReceiveItems\(handcraftReceiptSourceParams\(props\.receipt\)\)/)
       assert.doesNotMatch(source, /(?::max="|max: )get(?:Add)?Remaining/)
     }
   }

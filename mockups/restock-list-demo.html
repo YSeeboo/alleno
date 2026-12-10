@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>待补货清单 · UI Demo</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1a1d21;
+      --muted: #656c76;
+      --line: #ecedef;
+      --surface: #f8f9fa;
+      --danger: #b93842;
+      --positive: #246451;
+      --radius: 10px;
+      font: 14px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background: #fff;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; }
+    button, input, select { font: inherit; color: inherit; }
+    button, select { cursor: pointer; }
+    :focus-visible { outline: 2px solid #5273a6; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .page { max-width: 1200px; margin: 0 auto; padding: 36px 32px 48px; }
+    .breadcrumb { color: var(--muted); font-size: 12px; }
+    .breadcrumb span { padding: 0 7px; color: #a1a5ad; }
+    .title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-top: 9px; }
+    h1 { margin: 0; font-size: 28px; line-height: 1.25; letter-spacing: -.4px; }
+    .intro { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+    .demo-tag { flex: none; margin-top: 4px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); margin: 22px 0 20px; border: 1px solid var(--line); border-radius: var(--radius); }
+    .stat { padding: 14px 18px; }
+    .stat + .stat { border-left: 1px solid var(--line); }
+    .stat dt { color: var(--muted); font-size: 12px; }
+    .stat dd { margin: 2px 0 0; font-size: 26px; font-weight: 700; line-height: 1.3; }
+    .number { font-variant-numeric: tabular-nums; }
+    .danger { color: var(--danger); }
+    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+    .tabs { display: flex; gap: 6px; }
+    .chip, .button { border: 1px solid var(--line); background: #fff; font-weight: 500; white-space: nowrap; }
+    .chip { padding: 6px 13px; border-radius: 999px; }
+    .chip:hover, .button:hover { border-color: #9ca3af; }
+    .chip[aria-pressed="true"], .button-primary { border-color: var(--ink); background: var(--ink); color: #fff; }
+    .filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+    .search { position: relative; }
+    .search svg { position: absolute; left: 10px; top: 10px; color: var(--muted); pointer-events: none; }
+    .field { height: 36px; border: 1px solid #e2e4e7; border-radius: 8px; background: #fff; }
+    input.field { width: 222px; padding: 0 8px 0 32px; }
+    select.field { min-width: 116px; padding: 0 8px; }
+    .check { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .check input { accent-color: var(--ink); }
+    .table-wrap { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+    .grid { display: grid; grid-template-columns: minmax(160px, 2.1fr) minmax(110px, 1.3fr) repeat(3, minmax(55px, .65fr)) 88px; align-items: center; gap: 14px; padding-inline: 16px; }
+    .table-head, .history th { background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 600; }
+    .table-head { padding-block: 10px; }
+    .table-head span:last-child, .group-action { text-align: right; }
+    .group { border-top: 1px solid var(--line); }
+    .group-head { padding-block: 13px; }
+    .part-cell { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .expand { display: grid; place-items: center; flex: none; width: 24px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+    .expand:hover, .expand[aria-expanded="true"] { background: var(--surface); color: var(--ink); }
+    .expand[aria-expanded="true"] svg { transform: rotate(90deg); }
+    .thumb { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+    .thumb svg { width: 30px; height: 30px; }
+    .part-title { display: block; font-weight: 650; overflow-wrap: anywhere; }
+    .meta { color: var(--muted); font-size: 12px; }
+    .suppliers { display: flex; flex-wrap: wrap; gap: 4px; }
+    .supplier { padding: 1px 7px; border: 1px solid var(--line); border-radius: 5px; font-size: 12px; }
+    .metric-label { display: none; }
+    .button { padding: 4px 9px; border-radius: 7px; font-size: 12px; }
+    .button:disabled { cursor: default; opacity: .45; }
+    .sources { padding: 12px 14px; margin: 0 16px 13px 49px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+    .sources-title { margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+    .source { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; align-items: center; gap: 8px 20px; padding-block: 10px; }
+    .source + .source { border-top: 1px solid var(--line); }
+    .order-id { font-size: 13px; font-weight: 650; }
+    .source .subline { margin-left: 8px; }
+    .source time { display: block; margin-top: 2px; }
+    .progress-copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+    .progress { display: block; width: 100%; height: 4px; margin-top: 5px; border: 0; border-radius: 999px; appearance: none; background: #e4e7eb; color: var(--positive); }
+    .progress::-webkit-progress-bar { border-radius: inherit; background: #e4e7eb; }
+    .progress::-webkit-progress-value { border-radius: inherit; background: var(--positive); }
+    .progress::-moz-progress-bar { border-radius: inherit; background: var(--positive); }
+    .note { grid-column: 1 / -1; margin: 0; padding: 6px 9px; border-radius: 5px; background: #fff; color: #444c55; font-size: 12px; overflow-wrap: anywhere; }
+    .note b { margin-right: 8px; }
+    .scope { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+    .results { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+    .empty { margin: 0; padding: 30px; text-align: center; color: var(--muted); }
+    .history { overflow-x: auto; }
+    .history table { width: 100%; border-collapse: collapse; }
+    .history th, .history td { padding: 11px 14px; text-align: left; }
+    .history td { border-top: 1px solid var(--line); }
+    .history td:not(:first-child) { white-space: nowrap; }
+    .history td:last-child { color: var(--muted); }
+    .status { margin-left: 6px; color: var(--positive); font-size: 12px; }
+    dialog { width: min(440px, calc(100% - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); color: inherit; }
+    dialog::backdrop { background: #1a1d2152; }
+    dialog h2 { margin: 0; font-size: 18px; }
+    .dialog-caption { margin: 4px 0 14px; color: var(--muted); }
+    .dialog-summary { padding: 10px 12px; margin: 0 0 14px; border-radius: 8px; background: var(--surface); }
+    .dialog-summary .note { margin-top: 8px; }
+    .dialog-totals { display: flex; gap: 12px 20px; flex-wrap: wrap; }
+    .dialog-breakdown { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
+    .dialog-breakdown li { display: flex; justify-content: space-between; gap: 10px; }
+    .quantity-label { display: block; margin-bottom: 5px; font-weight: 600; }
+    .quantity-entry { display: flex; gap: 8px; }
+    .quantity-entry .field { flex: 1; width: 0; padding-inline: 10px; }
+    .quantity-hint { min-height: 20px; margin: 5px 0 14px; color: var(--muted); font-size: 12px; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .dialog-actions .button { padding: 6px 12px; }
+
+    @media (max-width: 720px) {
+      .page { padding: 20px 14px 32px; }
+      h1 { font-size: 23px; }
+      .stats { margin-block: 16px 14px; }
+      .stat { padding: 10px 9px; }
+      .stat dd { font-size: 21px; }
+      .filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; margin-left: 0; }
+      input.field { width: 100%; }
+      .table-head { display: none; }
+      .group:first-child { border-top: 0; }
+      .group-head { grid-template-areas: "part part action" "suppliers suppliers suppliers" "quantity stock count"; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; padding: 12px; }
+      .part-cell { grid-area: part; gap: 6px; }
+      .suppliers { grid-area: suppliers; padding-left: 30px; }
+      .quantity { grid-area: quantity; padding-left: 30px; }
+      .stock { grid-area: stock; }
+      .count { grid-area: count; }
+      .quantity, .stock, .count { align-self: start; }
+      .group-action { grid-area: action; }
+      .metric-label { display: block; color: var(--muted); font-size: 12px; }
+      .sources { padding-inline: 9px; margin: 0 12px 12px; }
+      .source { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+      .source-progress { grid-column: 1 / -1; grid-row: 2; }
+      .source button { grid-column: 2; grid-row: 1; }
+      .history thead { display: none; }
+      .history tbody, .history table { display: block; }
+      .history tr { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 10px; padding: 11px 12px; }
+      .history tr + tr { border-top: 1px solid var(--line); }
+      .history td { padding: 0; border: 0; }
+      .history td:first-child, .history td:last-child { grid-column: 1 / -1; }
+      .history .metric-label { display: inline; margin-right: 5px; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="search-icon" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="4.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m12.2 12.2 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="chevron-icon" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="ring" viewBox="0 0 32 32"><circle cx="16" cy="16" r="9" fill="none" stroke="#aa843c" stroke-width="3.2"/><circle cx="16" cy="16" r="9" fill="none" stroke="#e7c77d" stroke-width="1.5"/></symbol>
+    <symbol id="chain" viewBox="0 0 32 32"><g fill="none" stroke="#9098a1" stroke-width="2.5" transform="rotate(42 16 16)"><rect x="12" y="4" width="8" height="11" rx="4"/><rect x="12" y="17" width="8" height="11" rx="4"/><path d="M16 12v8"/></g></symbol>
+    <symbol id="pendant" viewBox="0 0 32 32"><circle cx="16" cy="7.5" r="2.4" fill="none" stroke="#aa843c" stroke-width="1.6"/><path d="M16 11c3 4 6 6 6 10a6 6 0 0 1-12 0c0-4 3-6 6-10Z" fill="#e7c77d" stroke="#aa843c" stroke-width="1.5"/></symbol>
+    <symbol id="clasp" viewBox="0 0 32 32"><path d="M21 13c0-4-2-7-5-7s-6 5-6 9c0 5 3 8 6 8s5-2 5-6h-4" fill="none" stroke="#aa843c" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="26" r="2.2" fill="none" stroke="#aa843c" stroke-width="1.4"/></symbol>
+  </svg>
+
+  <main class="page">
+    <header>
+      <div class="breadcrumb">手工 <span>/</span> 待补货清单</div>
+      <div class="title-row">
+        <div>
+          <h1>待补货清单</h1>
+          <p class="intro">按配件汇总待补数量，展开手工单查看备注和登记分批补货。</p>
+        </div>
+        <span class="demo-tag">示例数据</span>
+      </div>
+    </header>
+
+    <dl class="stats">
+      <div class="stat"><dt>待补配件</dt><dd id="part-count" class="number"></dd></div>
+      <div class="stat"><dt>待补来源</dt><dd id="source-count" class="number"></dd></div>
+      <div class="stat"><dt>零库存配件</dt><dd id="stock-count" class="number danger"></dd></div>
+    </dl>
+
+    <div class="toolbar">
+      <div class="tabs" role="group" aria-label="补货状态">
+        <button id="pending-tab" class="chip" aria-pressed="true" aria-controls="pending">待补货</button>
+        <button id="history-tab" class="chip" aria-pressed="false" aria-controls="history">补货历史</button>
+      </div>
+      <div id="filters" class="filters">
+        <div class="search">
+          <svg width="16" height="16" aria-hidden="true"><use href="#search-icon"/></svg>
+          <input class="field" type="search" id="search" placeholder="搜索配件名称 / 编号" aria-label="搜索配件名称或编号">
+        </div>
+        <select class="field" id="supplier" aria-label="按商家筛选"><option value="">全部商家</option></select>
+        <label class="check"><input type="checkbox" id="zero-stock"> 仅看零库存</label>
+      </div>
+    </div>
+
+    <section id="pending" aria-label="待补货配件">
+      <p id="scope" class="scope" hidden></p>
+      <div class="table-wrap">
+        <div class="table-head grid" aria-hidden="true"><span>配件</span><span>商家</span><span>待补量</span><span>当前库存</span><span>来源</span><span>操作</span></div>
+        <div id="groups"></div>
+        <p id="empty" class="empty" hidden>没有符合条件的待补货配件。</p>
+      </div>
+      <p id="results" class="results" role="status"></p>
+    </section>
+
+    <section id="history" class="history table-wrap" aria-label="补货历史" hidden>
+      <table>
+        <thead><tr><th>配件</th><th>手工单</th><th>商家</th><th>本次补货</th><th>登记后待补</th><th>登记时间</th></tr></thead>
+        <tbody id="history-rows"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-caption">
+    <form id="restock-form">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-caption" class="dialog-caption"></p>
+      <div id="dialog-summary" class="dialog-summary"></div>
+      <div id="quantity-fields">
+        <label for="batch-quantity" class="quantity-label">本次补货数量</label>
+        <div class="quantity-entry">
+          <input class="field number" id="batch-quantity" type="number" inputmode="decimal" min="0.0001" step="0.0001" required placeholder="输入本次数量" aria-describedby="quantity-hint">
+          <button type="button" id="fill-remaining" class="button">填入待补量</button>
+        </div>
+        <p id="quantity-hint" class="quantity-hint" aria-live="polite"></p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="cancel-restock" class="button">取消</button>
+        <button id="submit-restock" class="button button-primary" type="submit">登记补货</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    // Local fixtures for the preview. Refresh to reset the demonstration.
+    const parts = [
+      { id: 'PJ-X-00017', name: '金色小圆环', icon: 'ring', stock: 0, sources: [
+        { order: 'HC-0128', supplier: '王师傅', qty: 120, received: 40, date: '12 月 08 日', note: '要亮金，先补 40 个给这批耳饰，余量到货后再补。' },
+        { order: 'HC-0131', supplier: '李师傅', qty: 50, received: 0, date: '12 月 09 日', note: '旧款返单，请用上批同规格的开口圈。' },
+      ] },
+      { id: 'PJ-LT-00008', name: '银色细链 · 45 cm', icon: 'chain', stock: 12, sources: [
+        { order: 'HC-0129', supplier: '南城手作', qty: 45, received: 0, date: '12 月 08 日', note: '按 45 cm 成品链长备货。' },
+      ] },
+      { id: 'PJ-DZ-00024', name: '水滴吊坠', icon: 'pendant', stock: 0, sources: [
+        { order: 'HC-0130', supplier: '李师傅', qty: 32, received: 0, date: '12 月 08 日' },
+      ] },
+      { id: 'PJ-X-00042', name: '金色龙虾扣', icon: 'clasp', stock: 27, sources: [
+        { order: 'HC-0132', supplier: '王师傅', qty: 60, received: 0, date: '12 月 09 日' },
+      ] },
+    ];
+    const history = [
+      { name: '金色小圆环', id: 'PJ-X-00017', order: 'HC-0128', supplier: '王师傅', qty: 40, remaining: 80, date: '12/09 10:30' },
+      { name: '银色开口圈', id: 'PJ-X-00012', order: 'HC-0125', supplier: '南城手作', qty: 40, remaining: 0, date: '12/08 15:20' },
+      { name: '珍珠连接扣', id: 'PJ-X-00031', order: 'HC-0124', supplier: '李师傅', qty: 28, remaining: 0, date: '12/07 11:15' },
+    ];
+
+    const byId = (id) => document.getElementById(id);
+    const groups = byId('groups');
+    const search = byId('search');
+    const supplier = byId('supplier');
+    const zeroStock = byId('zero-stock');
+    const confirm = byId('confirm');
+    const batchQuantity = byId('batch-quantity');
+    const quantityHint = byId('quantity-hint');
+    let expanded = parts[0].id;
+    let selection;
+
+    const supplierNames = new Set(parts.flatMap((part) => part.sources.map((source) => source.supplier)));
+    for (const name of supplierNames) supplier.add(new Option(name, name));
+
+    const quantityText = (qty) => qty.toLocaleString('zh-CN', { maximumFractionDigits: 4 });
+    const formatDate = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const roundQty = (qty) => Number(qty.toFixed(4));
+    const remaining = (source) => roundQty(source.qty - source.received);
+    const visibleSources = (part) => part.sources.filter((source) =>
+      remaining(source) > 0 && (!supplier.value || source.supplier === supplier.value)
+    );
+    const renderNote = (note) => note ? `<p class="note"><b>手工单备注</b>${note}</p>` : '';
+
+    function renderSource(source) {
+      return `<div class="source">
+        <div>
+          <span class="order-id number">${source.order}</span><span class="subline meta">${source.supplier}</span>
+          <time class="meta">${source.date} 标记</time>
+        </div>
+        <div class="source-progress">
+          <div class="progress-copy number">
+            <strong>待补 ${quantityText(remaining(source))}</strong>
+            <span class="meta">已补 ${quantityText(source.received)} / 需求 ${quantityText(source.qty)}</span>
+          </div>
+          <progress class="progress" value="${source.received}" max="${source.qty}" aria-label="${source.order} 补货进度"></progress>
+        </div>
+        <button class="button button-primary" data-register="${source.order}">登记补货</button>
+        ${renderNote(source.note)}
+      </div>`;
+    }
+
+    function renderGroup({ part, sources }) {
+      const isExpanded = expanded === part.id;
+      const names = [...new Set(sources.map((source) => source.supplier))];
+      const total = sources.reduce((sum, source) => sum + remaining(source), 0);
+      const noteCount = sources.filter((source) => source.note).length;
+      return `<article class="group" data-part="${part.id}">
+        <div class="group-head grid">
+          <div class="part-cell">
+            <button class="expand" aria-label="查看${part.name}的来源" aria-expanded="${isExpanded}" aria-controls="sources-${part.id}">
+              <svg width="16" height="16" aria-hidden="true"><use href="#chevron-icon"/></svg>
+            </button>
+            <span class="thumb" aria-hidden="true"><svg><use href="#${part.icon}"/></svg></span>
+            <div><strong class="part-title">${part.name}</strong><span class="meta number">${part.id}</span></div>
+          </div>
+          <div class="suppliers">${names.map((name) => `<span class="supplier">${name}</span>`).join('')}</div>
+          <div class="quantity"><span class="metric-label">待补量</span><strong class="number">${quantityText(total)}</strong></div>
+          <div class="stock"><span class="metric-label">当前库存</span><span class="number ${part.stock === 0 ? 'danger' : ''}">${quantityText(part.stock)}</span></div>
+          <div class="count"><span class="metric-label">来源</span><span class="number">${sources.length} 单</span>${noteCount ? `<div class="meta">${noteCount} 条备注</div>` : ''}</div>
+          <div class="group-action"><button class="button" data-complete>一键补齐</button></div>
+        </div>
+        <div class="sources" id="sources-${part.id}" ${isExpanded ? '' : 'hidden'}>
+          <h2 class="sources-title">来源手工单</h2>
+          ${sources.map(renderSource).join('')}
+        </div>
+      </article>`;
+    }
+
+    function renderPending() {
+      const query = search.value.trim().toLowerCase();
+      const rows = parts
+        .filter((part) => (!zeroStock.checked || part.stock === 0) && `${part.id} ${part.name}`.toLowerCase().includes(query))
+        .map((part) => ({ part, sources: visibleSources(part) }))
+        .filter(({ sources }) => sources.length);
+      const sourceCount = rows.reduce((sum, row) => sum + row.sources.length, 0);
+      byId('part-count').textContent = rows.length;
+      byId('source-count').textContent = sourceCount;
+      byId('stock-count').textContent = rows.filter(({ part }) => part.stock === 0).length;
+      byId('scope').hidden = !supplier.value;
+      byId('scope').textContent = `当前只显示「${supplier.value}」的待补来源。`;
+      byId('results').textContent = `当前显示 ${rows.length} 个配件 · ${sourceCount} 条来源`;
+      byId('empty').hidden = rows.length > 0;
+      groups.innerHTML = rows.map(renderGroup).join('');
+    }
+
+    function showHistory(show) {
+      byId('pending-tab').setAttribute('aria-pressed', !show);
+      byId('history-tab').setAttribute('aria-pressed', show);
+      byId('pending').hidden = show;
+      byId('filters').hidden = show;
+      byId('history').hidden = !show;
+      if (show) {
+        byId('history-rows').innerHTML = history.map((row) => `<tr>
+          <td><strong class="part-title">${row.name}</strong><span class="meta number">${row.id}</span></td>
+          <td class="number">${row.order}</td><td>${row.supplier}</td>
+          <td class="number"><span class="metric-label">本次补货</span>${quantityText(row.qty)}</td>
+          <td class="number"><span class="metric-label">登记后待补</span>${quantityText(row.remaining)}${row.remaining === 0 ? '<span class="status">已补齐</span>' : ''}</td>
+          <td class="number">${row.date}</td>
+        </tr>`).join('');
+      }
+    }
+
+    search.addEventListener('input', renderPending);
+    supplier.addEventListener('change', () => {
+      if (!parts.some((part) => part.id === expanded && visibleSources(part).length)) {
+        expanded = parts.find((part) => visibleSources(part).length)?.id;
+      }
+      renderPending();
+    });
+    zeroStock.addEventListener('change', renderPending);
+    byId('pending-tab').addEventListener('click', () => showHistory(false));
+    byId('history-tab').addEventListener('click', () => showHistory(true));
+
+    groups.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const part = parts.find((item) => item.id === button.closest('[data-part]').dataset.part);
+      if (button.classList.contains('expand')) {
+        expanded = expanded === part.id ? null : part.id;
+        for (const toggle of groups.querySelectorAll('.expand')) {
+          const open = toggle.closest('[data-part]').dataset.part === expanded;
+          toggle.setAttribute('aria-expanded', open);
+          byId(toggle.getAttribute('aria-controls')).hidden = !open;
+        }
+        return;
+      }
+      const sources = visibleSources(part);
+      const order = button.dataset.register;
+      selection = { part, sources: order ? sources.filter((source) => source.order === order) : sources, bulk: !order };
+      openRestockDialog();
+    });
+
+    function openRestockDialog() {
+      const { part, sources, bulk } = selection;
+      const source = sources[0];
+      byId('confirm-title').textContent = bulk ? '一键补齐' : '登记本次补货';
+      byId('confirm-caption').textContent = bulk
+        ? `${part.name} · 将补齐以下 ${sources.length} 条${supplier.value ? `「${supplier.value}」的` : ''}待补记录`
+        : `${part.name} · ${source.order} · ${source.supplier}`;
+      byId('dialog-summary').innerHTML = bulk
+        ? `<ul class="dialog-breakdown">${sources.map((row) => `<li><span>${row.order} · ${row.supplier}</span><strong class="number">补 ${quantityText(remaining(row))}</strong></li>`).join('')}</ul>`
+        : `<div class="dialog-totals number"><span>需求 ${quantityText(source.qty)}</span><span>已补 ${quantityText(source.received)}</span><strong>待补 ${quantityText(remaining(source))}</strong></div>${renderNote(source.note)}`;
+      byId('quantity-fields').hidden = bulk;
+      batchQuantity.disabled = bulk;
+      batchQuantity.value = '';
+      batchQuantity.max = remaining(source);
+      byId('submit-restock').textContent = bulk ? '确认补齐' : '确认登记';
+      updateQuantityHint();
+      confirm.showModal();
+      (bulk ? byId('cancel-restock') : batchQuantity).focus();
+    }
+
+    function updateQuantityHint() {
+      const max = Number(batchQuantity.max);
+      const qty = batchQuantity.valueAsNumber;
+      byId('submit-restock').disabled = !selection.bulk && !batchQuantity.validity.valid;
+      if (batchQuantity.validity.valid && !selection.bulk) {
+        const after = roundQty(max - qty);
+        quantityHint.textContent = after > 0 ? `本次登记后还待补 ${quantityText(after)}` : '本次登记后补齐，将从待补列表移除。';
+      } else {
+        quantityHint.textContent = `本次补货数量需大于 0，最多可补 ${quantityText(max)}。`;
+      }
+    }
+
+    batchQuantity.addEventListener('input', updateQuantityHint);
+    byId('fill-remaining').addEventListener('click', () => {
+      batchQuantity.value = batchQuantity.max;
+      updateQuantityHint();
+    });
+    byId('cancel-restock').addEventListener('click', () => confirm.close());
+
+    byId('restock-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const { part, sources, bulk } = selection;
+      const date = formatDate.format(new Date());
+      const entries = sources.map((source) => {
+        const qty = bulk ? remaining(source) : batchQuantity.valueAsNumber;
+        source.received = roundQty(source.received + qty);
+        return { id: part.id, name: part.name, order: source.order, supplier: source.supplier, qty, remaining: remaining(source), date };
+      });
+      history.unshift(...entries);
+      confirm.close();
+      renderPending();
+      const summary = entries.map((entry) => `${entry.order} 补货 ${quantityText(entry.qty)}，${entry.remaining ? `待补 ${quantityText(entry.remaining)}` : '已补齐'}`);
+      byId('results').textContent += ` · ${summary.join('；')}`;
+      const row = groups.querySelector(`[data-part="${part.id}"]`);
+      const next = row?.querySelector('.sources:not([hidden]) [data-register]') || row?.querySelector('.expand') || supplier;
+      next.focus();
+    });
+
+    renderPending();
+  </script>
+</body>
+</html>

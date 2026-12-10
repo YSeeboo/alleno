@@ -29,19 +29,19 @@
 
         <n-card title="产出回收" size="small">
           <template #header-extra><n-space align="center" :size="8"><n-tag size="small" :bordered="false">{{ pendingOutputs.length }} 条来源</n-tag><n-button size="small" :disabled="!supplierName || busy || locked || reviewVisible" @click="fetchPendingItems">刷新</n-button></n-space></template>
-          <p class="hcr-hint hcr-top-hint">包含饰品及产出配件，含已结清来源。数量为整数，允许按实际数量超收。</p>
+          <p class="hcr-hint hcr-top-hint">显示尚未结清的饰品及产出配件。数量为整数，允许按实际数量超收。</p>
           <div class="hcr-filters">
             <n-input v-model:value="filterKeyword" :disabled="locked || reviewVisible" clearable placeholder="产出名称 / 商品编号 / 手工单" :input-props="{ 'aria-label': '搜索产出来源' }"><template #prefix><SearchOutline class="hcr-icon" /></template></n-input>
             <div class="hcr-date-filter"><span>单据日期</span><n-date-picker v-model:value="filterDateOn" :disabled="locked || reviewVisible" type="date" clearable placeholder="全部日期" aria-label="筛选来源单据日期" /></div>
           </div>
           <div class="hcr-list-tools">
-            <n-radio-group v-model:value="progressFilter" :disabled="locked || reviewVisible" size="small" aria-label="产出来源范围"><n-radio-button value="all">全部来源</n-radio-button><n-radio-button value="remaining">尚有未收</n-radio-button><n-radio-button value="selected">已选 {{ selectedOutputs.length }}</n-radio-button></n-radio-group>
+            <n-radio-group v-model:value="progressFilter" :disabled="locked || reviewVisible" size="small" aria-label="产出来源范围"><n-radio-button value="all">待回收</n-radio-button><n-radio-button value="selected">已选 {{ selectedOutputs.length }}</n-radio-button></n-radio-group>
             <n-checkbox :checked="allPageSelected" :indeterminate="somePageSelected && !allPageSelected" :disabled="!pageOutputs.length || busy || locked || reviewVisible" aria-label="选择本页来源" @update:checked="togglePage">选择本页</n-checkbox>
           </div>
-          <p v-if="hiddenSelectedCount" class="hcr-hidden-note">另有 {{ hiddenSelectedCount }} 条已选来源未在当前筛选结果中显示，仍计入本次回收。<n-button text type="primary" size="small" :disabled="locked || reviewVisible" @click="showSelected">查看已选</n-button></p>
+          <p v-if="hiddenSelectedCount" class="hcr-hidden-note">另有 {{ hiddenSelectedCount }} 条已选来源未在当前列表中显示。<n-button text type="primary" size="small" :disabled="locked || reviewVisible" @click="showSelected">查看已选</n-button></p>
           <n-spin :show="loadingItems">
             <div v-if="fetchError" class="hcr-empty" role="alert"><p>回收来源加载失败，已填写的明细仍保留，暂不能提交。</p><n-button :disabled="locked || busy" @click="fetchPendingItems">重试加载</n-button></div>
-            <div v-else-if="!pageOutputs.length" class="hcr-empty"><n-empty :description="!supplierName ? '请先选择商家或输入回执编码' : loadingItems ? '正在加载回收来源' : !pendingOutputs.length ? '该来源暂无产出，可检查配件退料' : '没有符合筛选条件的来源'" /><n-button v-if="supplierName && (filterKeyword || filterDateOn != null || progressFilter !== 'all')" text type="primary" @click="clearFilters">清除筛选</n-button></div>
+            <div v-else-if="!pageOutputs.length" class="hcr-empty"><n-empty :description="!supplierName ? '请先选择商家或输入回执编码' : loadingItems ? '正在加载回收来源' : !pendingOutputs.length ? '暂无待回收产出，可检查配件退料' : '没有符合筛选条件的来源'" /><n-button v-if="supplierName && (filterKeyword || filterDateOn != null || progressFilter !== 'all')" text type="primary" @click="clearFilters">清除筛选</n-button></div>
             <div v-else class="hcr-sources">
               <article v-for="row in pageOutputs" :key="sourceKey(row)" class="hcr-source" :class="{ 'is-selected': selectedKeys.has(sourceKey(row)), 'is-unavailable': row._unavailable }">
                 <div class="hcr-product-line">
@@ -49,10 +49,10 @@
                   <n-image v-if="row.item_image" :src="row.item_image" :alt="row.item_name" :width="44" :height="44" object-fit="cover" />
                   <div v-else class="hcr-image-placeholder"><CubeOutline /></div>
                   <div class="hcr-product-copy"><div class="hcr-product-name">{{ row.item_name }} <n-tag size="small" :bordered="false">{{ row.item_type === 'part' ? '产出配件' : '饰品' }}{{ row.is_composite ? ' · 组合' : '' }}</n-tag></div><div class="hcr-source-meta"><code>{{ row.item_id }}</code><n-button text type="primary" size="tiny" @click="openOrderPeek(row.handcraft_order_id)">{{ row.handcraft_order_id }} ↗</n-button><span>单据 {{ row.created_at?.slice(0, 10) || '—' }}</span></div></div>
-                  <div class="hcr-balance"><small>{{ getRemaining(row) ? '尚未收回' : '来源已结清' }}</small><strong>{{ sourceBalance(row) }} <span>{{ row.unit || '个' }}</span></strong></div>
+                  <div v-if="!row._unavailable" class="hcr-balance"><small>尚未收回</small><strong>{{ getRemaining(row) }} <span>{{ row.unit || '个' }}</span></strong></div>
                 </div>
                 <div v-if="row._unavailable" class="hcr-feedback is-error">该来源已不可用，请取消勾选后重新选择。</div>
-                <template v-if="selectedKeys.has(sourceKey(row))">
+                <template v-else-if="selectedKeys.has(sourceKey(row))">
                   <div class="hcr-entry">
                     <div class="hcr-field"><span>本次回收 <em>*</em></span><div class="hcr-input-unit"><n-input-number v-model:value="itemInputs[sourceKey(row)].qty" :disabled="locked || reviewVisible || row._unavailable" :min="1" :precision="0" :step="1" :show-button="false" placeholder="实际数量" :input-props="{ 'aria-label': `产出 ${row.id} 本次回收数量` }" /><span>{{ row.unit || '个' }}</span></div></div>
                     <div class="hcr-field"><span>手工单价</span><n-input-number v-model:value="itemInputs[sourceKey(row)].price" :disabled="locked || reviewVisible || row._unavailable" :min="0" :precision="7" :step="0.1" :format="fmtPrice" :parse="parseNum" :show-button="false" placeholder="待定价" :input-props="{ 'aria-label': `产出 ${row.id} 手工单价` }"><template #prefix>¥</template></n-input-number><small>元 / {{ row.unit || '个' }}</small></div>
@@ -125,7 +125,7 @@ import { batchUpdatePartCosts } from '@/api/parts'
 import HandcraftOrderPeekModal from '@/components/HandcraftOrderPeekModal.vue'
 import PartReturnModal from './PartReturnModal.vue'
 import { fmtMoney, fmtPrice, parseNum } from '@/utils/ui'
-import { remainingQuantity as getRemaining, sourceBalance } from '@/utils/receiptQuantity'
+import { remainingQuantity as getRemaining } from '@/utils/receiptQuantity'
 import { tsToDateStr } from '@/utils/date'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { handcraftSourceKey as sourceKey, createHandcraftReceiptInput, filterHandcraftReceiptSources, handcraftReceiptLineAmount, summarizeHandcraftReceipt, handcraftReceiptItemPayload } from '@/utils/handcraftReceiptCreate'
@@ -149,8 +149,10 @@ const costDiffVisible = ref(false), costDiffs = ref([]), costDiffUpdating = ref(
 const locked = computed(() => submitting.value || !!createdReceiptId.value)
 const busy = computed(() => loadingItems.value || resolvingCode.value || switchPending.value)
 const selectedKeys = computed(() => new Set(selectedOutputs.value.map(sourceKey)))
-const allOutputSources = computed(() => [...pendingOutputs.value, ...selectedOutputs.value.filter(row => row._unavailable)])
-const filteredOutputs = computed(() => filterHandcraftReceiptSources(allOutputSources.value, { keyword: filterKeyword.value, dateOn: tsToDateStr(filterDateOn.value), progress: progressFilter.value, selectedKeys: selectedKeys.value }))
+const filteredOutputs = computed(() => filterHandcraftReceiptSources(
+  progressFilter.value === 'selected' ? selectedOutputs.value : pendingOutputs.value,
+  { keyword: filterKeyword.value, dateOn: tsToDateStr(filterDateOn.value) },
+))
 const pageOutputs = computed(() => filteredOutputs.value.slice((sourcePage.value - 1) * pageSize, sourcePage.value * pageSize))
 const allPageSelected = computed(() => !!pageOutputs.value.length && pageOutputs.value.every(row => selectedKeys.value.has(sourceKey(row))))
 const somePageSelected = computed(() => pageOutputs.value.some(row => selectedKeys.value.has(sourceKey(row))))
@@ -196,7 +198,7 @@ async function fetchPendingItems() {
   if (locked.value || reviewVisible.value) return
   const seq = ++fetchSeq
   if (!supplierName.value) { pendingOutputs.value = []; pendingParts.value = []; loadingItems.value = false; fetchError.value = false; return }
-  const params = { supplier_name: supplierName.value, include_settled: true }
+  const params = { supplier_name: supplierName.value }
   if (scopeCode.value) params.receipt_code = scopeCode.value
   loadingItems.value = true; fetchError.value = false
   try {

@@ -5,15 +5,15 @@ export function handcraftReceiptSourceParams(receipt) {
   const items = receipt.items || []
   return {
     supplier_name: receipt.supplier_name,
-    include_settled: true,
     exclude_part_item_ids: items.map(row => row.handcraft_part_item_id).filter(id => id != null),
     exclude_jewelry_item_ids: items.map(row => row.handcraft_jewelry_item_id).filter(id => id != null),
   }
 }
 
-export function filterAddReceiptSources(sources, { kind, selectedOnly, ...filters }) {
-  const scoped = sources.filter(row => kind === 'all' || row.is_output === (kind === 'output'))
-  return filterHandcraftReceiptSources(scoped, { ...filters, progress: selectedOnly ? 'selected' : 'all' })
+export function filterAddReceiptSources(sources, { kind, selectedOnly, selectedKeys = new Set(), ...filters }) {
+  const scoped = sources.filter(row => (kind === 'all' || row.is_output === (kind === 'output'))
+    && (!selectedOnly || selectedKeys.has(handcraftSourceKey(row))))
+  return filterHandcraftReceiptSources(scoped, filters)
 }
 
 // The detail API has always accepted optional price and weight on both source types.

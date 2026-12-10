@@ -11,13 +11,11 @@ export const createHandcraftReceiptInput = item => ({
   unit: item.unit || '个',
 })
 
-export function filterHandcraftReceiptSources(items, { keyword = '', dateOn = null, progress = 'all', selectedKeys = new Set() } = {}) {
+export function filterHandcraftReceiptSources(items, { keyword = '', dateOn = null } = {}) {
   const tokens = keyword.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   return items.filter(item => {
     const fields = [item.item_name, item.item_id, item.handcraft_order_id, item.color].map(value => String(value || '').toLocaleLowerCase())
     return (!dateOn || item.created_at?.slice(0, 10) === dateOn)
-      && (progress !== 'remaining' || remainingQuantity(item) > 0)
-      && (progress !== 'selected' || selectedKeys.has(handcraftSourceKey(item)))
       && tokens.every(token => fields.some(field => field.includes(token)))
   })
 }

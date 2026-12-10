@@ -910,6 +910,7 @@ const toKg = (w, unit) => {
 // --- Restock records ---
 const restockRows = ref([])
 const restockLoading = ref(false)
+const restockSaving = ref(new Set())
 
 async function loadRestock() {
   if (!order.value?.id) return
@@ -961,8 +962,11 @@ const restockColumns = computed(() => [
           value: row.shortfall_qty != null ? Number(row.shortfall_qty) : null,
           size: 'small',
           min: 0,
+          max: 999999.9999,
+          updateValueOnInput: false,
+          disabled: restockSaving.value.has(row.id),
           showButton: false,
-          placeholder: '—',
+          placeholder: '未填写',
           style: 'width: 90px;',
           onUpdateValue: (v) => onShortfallChange(row, v),
         }),
@@ -984,31 +988,44 @@ const restockColumns = computed(() => [
       ? `${new Date(row.completed_at).toLocaleDateString()} 完成`
       : h(NSpace, { size: 'small' }, {
         default: () => [
-          h(NButton, { size: 'small', type: 'success', onClick: () => markDoneRow(row) }, { default: () => '点击完成' }),
-          h(NButton, { size: 'small', text: true, onClick: () => cancelRow(row) }, { default: () => '取消' }),
+          h(NButton, {
+            size: 'small', type: 'success', onClick: () => markDoneRow(row),
+            disabled: restockSaving.value.has(row.id) || !(row.shortfall_qty > 0),
+          }, { default: () => '点击完成' }),
+          h(NButton, {
+            size: 'small', text: true, onClick: () => cancelRow(row), disabled: restockSaving.value.has(row.id),
+          }, { default: () => '取消' }),
         ],
       }),
   },
 ])
 
 async function markDoneRow(row) {
+  if (restockSaving.value.has(row.id)) return
+  restockSaving.value.add(row.id)
   try {
-    await markRestockDone(row.id)
-    await loadRestock()
+    const { data } = await markRestockDone(row.id, row.revision)
+    Object.assign(row, data)
   } catch (err) {
-    message.error(err.response?.data?.detail || '操作失败')
+    if (err.response?.status === 400) await loadRestock()
+  } finally {
+    restockSaving.value.delete(row.id)
   }
 }
 
 async function onShortfallChange(row, v) {
+  if (restockSaving.value.has(row.id)) return
   const prev = row.shortfall_qty
-  // Optimistic local update so the input keeps the typed value during the round-trip.
+  restockSaving.value.add(row.id)
   row.shortfall_qty = v
   try {
-    await updateRestockShortfall(row.id, v)
+    const { data } = await updateRestockShortfall(row.id, v, row.revision)
+    Object.assign(row, data)
   } catch (err) {
     row.shortfall_qty = prev
-    message.error(err.response?.data?.detail || '保存差额失败')
+    if (err.response?.status === 400) await loadRestock()
+  } finally {
+    restockSaving.value.delete(row.id)
   }
 }
 
@@ -1048,7 +1065,7 @@ async function saveManualRestock() {
       note: manualRestockNote.value || null,
     })
     if (manualRestockShortfall.value != null) {
-      await updateRestockShortfall(rec.id, manualRestockShortfall.value)
+      await updateRestockShortfall(rec.id, manualRestockShortfall.value, rec.revision)
     }
     manualRestockShow.value = false
     await loadRestock()

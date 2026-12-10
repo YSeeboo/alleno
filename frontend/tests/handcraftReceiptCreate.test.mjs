@@ -14,13 +14,11 @@ test('same product and overlapping output/material ids have independent source k
   assert.equal(createHandcraftReceiptInput(output(3, { received_qty: 10 })).qty, null)
   assert.equal(createHandcraftReceiptInput(output(3, { received_qty: 12 })).qty, null)
 })
-test('local search/date/progress use document date and settlement balance without mutating selection', () => {
-  const rows = [output(), output(2, { received_qty: 12 }), output(3, { item_name: '手链', created_at: '2026-11-23' })]
-  const selectedKeys = new Set(['output_2'])
+test('local search and date use source name, order ID, and document date', () => {
+  const rows = [output(), output(2), output(3, { item_name: '手链', created_at: '2026-11-23' })]
   assert.equal(filterHandcraftReceiptSources(rows).length, 3)
-  assert.deepEqual(filterHandcraftReceiptSources(rows, { keyword: '耳环 HC2', dateOn: '2026-11-22', selectedKeys, progress: 'selected' }), [rows[1]])
-  assert.deepEqual(filterHandcraftReceiptSources(rows, { progress: 'remaining' }), [rows[0], rows[2]])
-  assert.equal(selectedKeys.size, 1)
+  assert.deepEqual(filterHandcraftReceiptSources(rows, { keyword: '耳环 HC2', dateOn: '2026-11-22' }), [rows[1]])
+  assert.deepEqual(filterHandcraftReceiptSources(rows, { dateOn: '2026-11-23' }), [rows[2]])
 })
 test('seven-place fees round each line, preserve blank versus zero, and keep quantity units separate', () => {
   assert.equal(handcraftReceiptLineAmount({ qty: 3, price: .12345675 }), '0.3703704')
@@ -98,7 +96,7 @@ test('production SFC filters and pages locally without losing selected inputs or
   assert.equal(c.hiddenSelectedCount.value, 5); assert.equal(c.itemInputs.output_1.price, .125)
   c.filterDateOn.value = new Date(2026, 10, 22).getTime(); await tick()
   c.showSelected(); await tick(); assert.equal(c.filteredOutputs.value.length, 6)
-  assert.deepEqual(calls, [{ supplier_name: 'A', include_settled: true }]); h.cleanup()
+  assert.deepEqual(calls, [{ supplier_name: 'A' }]); h.cleanup()
 })
 test('refresh failure preserves draft, missing sources block submission, reappearing sources recover', async () => {
   let mode = 'ok'
@@ -108,6 +106,8 @@ test('refresh failure preserves draft, missing sources block submission, reappea
   assert.equal(c.fetchError.value, true); assert.equal(c.canReview.value, false); assert.equal(c.itemInputs.output_1.price, 3)
   mode = 'missing'; await c.fetchPendingItems()
   assert.equal(c.unavailableCount.value, 1); assert.equal(c.canReview.value, false); assert.throws(c.buildPayload, /不可用/)
+  assert.deepEqual(c.pageOutputs.value, [])
+  c.showSelected(); assert.equal(c.pageOutputs.value[0]._unavailable, true)
   mode = 'ok'; await c.fetchPendingItems()
   assert.equal(c.unavailableCount.value, 0); assert.equal(c.canReview.value, true); assert.equal(c.itemInputs.output_1.price, 3); h.cleanup()
 })
@@ -160,9 +160,10 @@ test('return-only receipt submits material id with no fees and keeps date/paymen
   assert.equal(c.draftSummary.value.amount, '0.0000000'); c.review(); assert.equal(c.reviewVisible.value, true)
   assert.deepEqual(c.buildPayload(), { supplier_name: 'A', status: '已付款', note: '仅退料', created_at: '2026-11-22', items: [{ handcraft_part_item_id: 1, qty: 1.2345, unit: '米' }] }); h.cleanup()
 })
-test('review validates incomplete settled output; preview locks source changes and retains weight', async () => {
-  const row = output(1, { received_qty: 10 }), h = await loaded({ listHandcraftPendingReceiveItems: () => reply([row]) }), c = h.ctx
-  c.toggleOutput(row, true); c.review(); assert.equal(c.reviewVisible.value, false); assert.match(h.warnings.at(-1), /实际回收数量/)
+test('review validates missing quantity; preview locks source changes and retains weight', async () => {
+  const h = await loaded(), c = h.ctx, row = c.pendingOutputs.value[0]
+  c.toggleOutput(row, true); c.itemInputs.output_1.qty = null
+  c.review(); assert.equal(c.reviewVisible.value, false); assert.match(h.warnings.at(-1), /实际回收数量/)
   Object.assign(c.itemInputs.output_1, { qty: 2, price: 0, weight: .5, weight_unit: 'kg' }); c.review()
   assert.equal(c.reviewVisible.value, true); c.onSupplierChange('B'); c.toggleOutput(row, false)
   assert.equal(c.supplierName.value, 'A'); assert.equal(c.selectedOutputs.value.length, 1)
@@ -201,8 +202,9 @@ test('cost update cannot be duplicated or skipped while in flight, and explicit 
   assert.deepEqual(h.pushes, ['/handcraft-receipts/R4']); assert.equal(c.locked.value, true); h.cleanup()
 })
 test('return modal has isolated draft, blank checked rows, precision validation and non-writing cancel', async () => {
-  const part = material(1, { received_qty: 10 }), h = setup({}, Return, { show: true, parts: [part], selections: {}, isMobile: true }), c = h.ctx
-  c.togglePart(part, true); assert.equal(c.isSelected(part), true); assert.equal(c.localSel.value['1'], null)
+  const part = material(), h = setup({}, Return, { show: true, parts: [part], selections: {}, isMobile: true }), c = h.ctx
+  c.togglePart(part, true); assert.equal(c.localSel.value['1'], 8)
+  c.setQty(part, null); assert.equal(c.isSelected(part), true)
   c.onConfirm(); assert.equal(h.events.length, 0)
   c.setQty(part, .12345); c.onConfirm(); assert.match(h.warnings.at(-1), /4 位/)
   c.setQty(part, 1.2345); c.filterText.value = 'missing'; assert.equal(c.filteredParts.value.length, 0)

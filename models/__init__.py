@@ -23,7 +23,7 @@ from .order_cost_snapshot import OrderCostSnapshot, OrderCostSnapshotItem
 from .jewelry_structure import JewelryStructure, JewelryStructureScheme, JewelryStructureBatch
 from .id_counter import IdCounter
 from .production_loss import ProductionLoss
-from .restock_request import RestockRequest
+from .restock_request import RestockRegistration, RestockRequest
 from .production_allocation import ProductionAllocation, ProductionLinkConversion
 from .material_production import OrderMaterialDemand, MaterialProductionAllocation
 from .order_dedicated_material import OrderDedicatedMaterial
@@ -76,4 +76,5 @@ __all__ = [
     "IdCounter",
     "ProductionLoss",
     "RestockRequest",
+    "RestockRegistration",
 ]

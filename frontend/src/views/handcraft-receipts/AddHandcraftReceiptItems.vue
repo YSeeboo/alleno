@@ -4,7 +4,7 @@
     :mask-closable="false" :close-on-esc="!busy && !uncertain" :closable="!busy && !uncertain"
     @update:show="value => { if (!value) requestClose() }"
   >
-    <p class="rp-intro"><strong>{{ receipt.supplier_name }}</strong> · 选择来源后，填写本次实际收回的数量。含已结清来源，允许超收；本单已有的来源请修改原明细。</p>
+    <p class="rp-intro"><strong>{{ receipt.supplier_name }}</strong> · 选择尚未结清的来源，按实际数量回收，允许超收。本单已有的来源请修改原明细。</p>
     <n-alert v-if="loadError" type="error" class="rp-alert">回收来源加载失败。<n-button text type="primary" @click="loadSources">重试加载</n-button></n-alert>
 
     <div class="rp-split">
@@ -32,7 +32,7 @@
                 <small>{{ row.item_id }} · {{ kindLabel(row) }}<template v-if="row.color"> · {{ row.color }}</template></small>
                 <small>{{ row.handcraft_order_id }} · {{ row.created_at?.slice(0, 10) || '—' }}</small>
               </span>
-              <span class="rp-balance"><small>{{ remainingQuantity(row) ? '尚未收回' : '来源已结清' }}</small><strong>{{ sourceBalance(row) }} {{ row.unit || '个' }}</strong></span>
+              <span class="rp-balance"><small>尚未收回</small><strong>{{ remainingQuantity(row) }} {{ row.unit || '个' }}</strong></span>
             </label>
             <n-empty v-if="!loading && !loadError && !pageRows.length" :description="sources.length ? '没有符合筛选条件的来源' : '该商家暂无可添加的回收来源'">
               <template v-if="sources.length" #extra><n-button text type="primary" :disabled="locked" @click="clearFilters">清除筛选</n-button></template>
@@ -57,7 +57,7 @@
               <div class="rp-amount"><span>本行金额</span><strong>{{ lineAmount(row) == null ? '待定价' : `¥ ${fmtMoney(lineAmount(row))}` }}</strong></div>
             </div>
             <div class="rp-row-tools">
-              <span :class="{ 'rp-over': overBy(row) > 0 }">{{ overBy(row) > 0 ? `超出未收 ${overBy(row)} ${inputs[sourceKey(row)].unit}` : `未收：${sourceBalance(row)} ${inputs[sourceKey(row)].unit}` }}</span>
+              <span :class="{ 'rp-over': overBy(row) > 0 }">{{ overBy(row) > 0 ? `超出未收 ${overBy(row)} ${inputs[sourceKey(row)].unit}` : `未收：${remainingQuantity(row)} ${inputs[sourceKey(row)].unit}` }}</span>
               <n-button text size="small" :disabled="locked" :aria-expanded="!!inputs[sourceKey(row)].showWeight" @click="inputs[sourceKey(row)].showWeight = !inputs[sourceKey(row)].showWeight">{{ inputs[sourceKey(row)].showWeight ? '收起重量' : '重量（选填）' }}</n-button>
             </div>
             <div v-if="inputs[sourceKey(row)].showWeight" class="rp-weight">
@@ -91,7 +91,7 @@ import { CubeOutline, SearchOutline } from '@vicons/ionicons5'
 import { addHandcraftReceiptItems, getHandcraftReceipt, listHandcraftPendingReceiveItems } from '@/api/handcraftReceipts'
 import { createHandcraftReceiptInput, handcraftReceiptLineAmount, handcraftSourceKey as sourceKey, summarizeHandcraftReceipt } from '@/utils/handcraftReceiptCreate'
 import { additionalReceiptPayload, filterAddReceiptSources, handcraftReceiptSourceParams } from '@/utils/handcraftReceiptDetail'
-import { remainingQuantity, sourceBalance } from '@/utils/receiptQuantity'
+import { remainingQuantity } from '@/utils/receiptQuantity'
 import { tsToDateStr } from '@/utils/date'
 import { fmtMoney, fmtPrice, parseNum } from '@/utils/ui'
 

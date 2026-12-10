@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { platingReceiptQuantities, summarizePlatingDetail, canLinkPlatingReceipt } from '../src/utils/platingDetail.js'
+import { platingReceiptQuantities, summarizePlatingDetail, canLinkPlatingReceipt, canUnlinkPlatingReceipt } from '../src/utils/platingDetail.js'
 
 test('actual receipts exclude loss already included by API in received_qty', () => {
   const quantities = platingReceiptQuantities({ qty: 200, received_qty: 195, loss_qty: 5 })
@@ -42,14 +42,18 @@ test('missing weight is not a misleading zero; legacy weight defaults to grams',
   assert.equal(summarizePlatingDetail([{ weight: 0, weight_unit: 'kg' }]).weightKg, 0)
 })
 
-test('receipt linking includes settled items but excludes drafts and archives', () => {
+test('new receipt links require a positive balance; existing links on settled sources can still be removed', () => {
   const item = { status: '电镀中', qty: 20, received_qty: 10 }
   assert.equal(canLinkPlatingReceipt({ status: 'processing' }, item), true)
+  assert.equal(canLinkPlatingReceipt({ status: 'completed' }, { ...item, loss_qty: 10 }), true)
   for (const order of [null, { status: 'pending' }, { status: 'processing', archived_at: '2026-11-08' }]) {
     assert.equal(canLinkPlatingReceipt(order, item), false)
+    assert.equal(canUnlinkPlatingReceipt(order, item), false)
   }
-  assert.equal(canLinkPlatingReceipt({ status: 'processing' }, { ...item, received_qty: 20 }), true)
-  assert.equal(canLinkPlatingReceipt({ status: 'completed' }, { ...item, status: '已收回', received_qty: 25 }), true)
+  assert.equal(canLinkPlatingReceipt({ status: 'processing' }, { ...item, received_qty: 20, loss_qty: 10 }), false)
+  const settled = { ...item, status: '已收回', received_qty: 25 }
+  assert.equal(canLinkPlatingReceipt({ status: 'completed' }, settled), false)
+  assert.equal(canUnlinkPlatingReceipt({ status: 'completed' }, settled), true)
   assert.equal(canLinkPlatingReceipt({ status: 'processing' }, { ...item, status: '未送出' }), false)
 })
 

@@ -1,6 +1,6 @@
 <template>
   <n-modal :show="show" preset="card" title="配件退料" :style="modalStyle" :content-style="{ overflow: 'auto', minHeight: '0', flex: '1' }" :mask-closable="false" @update:show="onCancel">
-    <p class="return-hint">未用完的材料单独退回，不计手工费。含已结清来源，按实际数量退料，允许超收。</p>
+    <p class="return-hint">仅显示尚未结清的材料来源。按实际数量退料，允许超收，不计手工费。</p>
     <n-input v-model:value="filterText" clearable placeholder="配件名称 / 编号 / 手工单筛选" :input-props="{ 'aria-label': '搜索退料来源' }" />
     <div class="return-list">
       <article v-for="part in filteredParts" :key="part.id" class="return-source" :class="{ 'is-selected': isSelected(part) }">
@@ -8,7 +8,7 @@
           <n-checkbox :checked="isSelected(part)" :aria-label="`选择退料 ${part.item_name} ${part.handcraft_order_id} ${part.id}`" @update:checked="v => togglePart(part, v)" />
           <n-image v-if="part.item_image" :src="part.item_image" :alt="part.item_name" :width="38" :height="38" object-fit="cover" />
           <div class="return-copy"><strong>{{ part.item_name }}</strong><small>{{ part.item_id }}<span v-if="part.color"> · {{ part.color }}</span></small><small>{{ part.handcraft_order_id }} · 单据 {{ part.created_at?.slice(0, 10) || '—' }}</small></div>
-          <div class="return-balance"><small>尚未退回</small><span>{{ getRemaining(part) }} {{ part.unit || '个' }}</span></div>
+          <div class="return-balance"><small>尚未退回</small><span>{{ remainingQuantity(part) }} {{ part.unit || '个' }}</span></div>
         </div>
         <div v-if="isSelected(part)" class="return-entry"><label :for="`return-qty-${part.id}`">本次退料</label><n-input-number :value="localSel[String(part.id)] ?? null" :min="0.0001" :precision="4" :step="1" :show-button="false" placeholder="实际数量" :input-props="{ id: `return-qty-${part.id}`, 'aria-label': `退料 ${part.id} 本次数量` }" @update:value="v => setQty(part, v)" /><span>{{ part.unit || '个' }}</span><small v-if="localSel[String(part.id)] > remainingQuantity(part)" class="return-over">超出未退 {{ Number((localSel[String(part.id)] - remainingQuantity(part)).toFixed(4)) }} · 允许实际超收</small></div>
       </article>
@@ -22,7 +22,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { NModal, NInput, NInputNumber, NCheckbox, NImage, NButton, NEmpty, useMessage } from 'naive-ui'
-import { sourceBalance, remainingQuantity } from '@/utils/receiptQuantity'
+import { remainingQuantity } from '@/utils/receiptQuantity'
 
 const message = useMessage()
 const props = defineProps({
@@ -42,7 +42,6 @@ watch(() => props.show, val => {
   }
 }, { immediate: true })
 const modalStyle = computed(() => ({ width: '640px', maxWidth: 'calc(100vw - 24px)', maxHeight: props.isMobile ? '86dvh' : '90dvh', display: 'flex', flexDirection: 'column' }))
-const getRemaining = sourceBalance
 const isSelected = part => Object.hasOwn(localSel.value, String(part.id))
 const filteredParts = computed(() => {
   const tokens = filterText.value.trim().toLowerCase().split(/\s+/).filter(Boolean)

@@ -21,7 +21,7 @@ const ROUTE_PERMISSION_MAP = {
   'handcraft-receipts': 'handcraft',
   'handcraft-management': 'handcraft',
   'cargo-sorting': 'sorting',
-  restock: 'handcraft',
+  restock: ['handcraft', 'restock'],
   inventory: 'inventory',
   'inventory-log': 'inventory',
   users: 'users',

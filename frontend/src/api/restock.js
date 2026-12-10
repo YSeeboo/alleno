@@ -12,14 +12,14 @@ export const listHandcraftRestock = (handcraftOrderId) =>
 export const createRestock = (payload) =>
   api.post('/restock-requests', payload)
 
-export const markRestockDone = (id) =>
-  api.patch(`/restock-requests/${id}`, { status: 'done' })
+export const markRestockDone = (id, expectedRevision) =>
+  api.patch(`/restock-requests/${id}`, { status: 'done', expected_revision: expectedRevision })
 
 export const deleteRestock = (id) =>
   api.delete(`/restock-requests/${id}`)
 
-export const markPartRestockDone = (partId) =>
-  api.post('/restock-requests/mark-part-done', { part_id: partId })
+export const registerRestock = (items) =>
+  api.post('/restock-requests/registrations', { items })
 
-export const updateRestockShortfall = (id, qty) =>
-  api.put(`/restock-requests/${id}/shortfall`, { shortfall_qty: qty })
+export const updateRestockShortfall = (id, qty, expectedRevision) =>
+  api.put(`/restock-requests/${id}/shortfall`, { shortfall_qty: qty, expected_revision: expectedRevision })

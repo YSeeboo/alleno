@@ -361,7 +361,7 @@ import { useProductionAllocations } from '@/composables/useProductionAllocations
 import ProductionArchiveNotice from '@/components/ProductionArchiveNotice.vue'
 import FloatingActionBar from '@/components/FloatingActionBar.vue'
 import FloatingActionButton from '@/components/FloatingActionButton.vue'
-import { platingReceiptQuantities, summarizePlatingDetail, canLinkPlatingReceipt } from '@/utils/platingDetail'
+import { platingReceiptQuantities, summarizePlatingDetail, canLinkPlatingReceipt, canUnlinkPlatingReceipt } from '@/utils/platingDetail'
 import { ref, computed, onMounted, h, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useDialog } from 'naive-ui'
@@ -1239,7 +1239,7 @@ const renderReceiptLinkCell = (row) => {
         onClick: () => router.push(`/plating-receipts/${link.receipt_id}?highlight=${link.receipt_item_id}`),
       }, link.receipt_id),
     ]
-    if (canLinkPlatingReceipt(order.value, row)) {
+    if (canUnlinkPlatingReceipt(order.value, row)) {
       badge.push(h(NButton, {
         size: 'tiny',
         quaternary: true,

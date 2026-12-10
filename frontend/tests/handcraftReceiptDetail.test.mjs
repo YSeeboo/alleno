@@ -4,12 +4,12 @@ import { additionalReceiptPayload, filterAddReceiptSources, handcraftReceiptSour
 import { createHandcraftReceiptInput, handcraftSourceKey } from '../src/utils/handcraftReceiptCreate.js'
 
 const material = { id: 7, is_output: false, item_type: 'part', item_id: 'PJ-1', item_name: '金色链条', unit: '米', qty: 3, received_qty: 1, handcraft_order_id: 'HC-0002', created_at: '2026-11-22T09:00:00' }
-const output = { ...material, is_output: true, item_id: 'PJ-2', item_name: '组合链条', unit: '个', received_qty: 3, handcraft_order_id: 'HC-0003', created_at: '2026-11-23T09:00:00' }
+const output = { ...material, is_output: true, item_id: 'PJ-2', item_name: '组合链条', unit: '个', received_qty: 2, handcraft_order_id: 'HC-0003', created_at: '2026-11-23T09:00:00' }
 
-test('source request includes settled sources and excludes only rows already on the receipt', () => {
+test('source request uses the pending-only default and excludes rows already on the receipt', () => {
   assert.deepEqual(handcraftReceiptSourceParams({ supplier_name: '商家', items: [
     { handcraft_part_item_id: 3 }, { handcraft_jewelry_item_id: 7 },
-  ] }), { supplier_name: '商家', include_settled: true, exclude_part_item_ids: [3], exclude_jewelry_item_ids: [7] })
+  ] }), { supplier_name: '商家', exclude_part_item_ids: [3], exclude_jewelry_item_ids: [7] })
 })
 
 test('filters distinguish material and part output even if their source IDs coincide', () => {

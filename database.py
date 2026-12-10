@@ -532,6 +532,16 @@ def ensure_schema_compat(target_engine=None):
                     "ALTER TABLE restock_request ADD COLUMN shortfall_qty NUMERIC(10,4) NULL"
                 ))
                 logger.warning("Added missing restock_request.shortfall_qty column")
+            if "restocked_qty" not in cols:
+                conn.execute(text(
+                    "ALTER TABLE restock_request ADD COLUMN restocked_qty NUMERIC(18,4) NOT NULL DEFAULT 0"
+                ))
+                logger.warning("Added missing restock_request.restocked_qty column")
+            if "revision" not in cols:
+                conn.execute(text(
+                    "ALTER TABLE restock_request ADD COLUMN revision INTEGER NOT NULL DEFAULT 0"
+                ))
+                logger.warning("Added missing restock_request.revision column")
 
         if inspector.has_table("handcraft_picking_weight"):
             cols = {c["name"]: c for c in inspector.get_columns("handcraft_picking_weight")}
