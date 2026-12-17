@@ -10,9 +10,11 @@ from services.jewelry import (
     delete_jewelry, set_status, copy_jewelry, add_jewelry_sibling,
 )
 from api._errors import service_errors
+from api.series_copy import jewelries_router as series_copy_router
 from services.jewelry_cost import attach_jewelry_costs
 
 router = APIRouter(prefix="/api/jewelries", tags=["jewelries"])
+router.include_router(series_copy_router)
 
 
 @router.post("/", response_model=JewelryResponse, status_code=201)

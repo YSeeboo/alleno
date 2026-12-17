@@ -9,6 +9,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from models.part import Part, PartCostLog
 from models.plating_order import CompositePlatingTarget
 from services._helpers import _next_id_by_category, keyword_filter
+from services.style_group import lock_style_group, promote_style_member
 
 COLOR_VARIANTS = [
     {"code": "G",   "label": "金色",   "method": "金",     "badge": "#DAA520", "common": True},
@@ -250,7 +251,7 @@ def _validate_variant_request(db: Session, part_id: str, color_code: Optional[st
         if not color and root.color:
             color = root.color
         root = get_part(db, root.parent_part_id)
-    elif _looks_like_orphan_variant_name(root.name):
+    elif root.style_group is None and _looks_like_orphan_variant_name(root.name):
         # Name pattern alone is the reliable signal: a legit root can have
         # color='金色' or spec='45cm' populated (API allows it), but its NAME
         # won't end with `_金色` or `_金色_45cm`.
@@ -335,6 +336,7 @@ def _find_existing_variant(db: Session, part_id: str, variant_name: str, color: 
             Part.id != part_id,
             Part.category == parent.category,
             Part.parent_part_id.is_(None),
+            Part.style_group.is_(None),
         )
         .all()
     )
@@ -410,7 +412,7 @@ def list_part_variants(db: Session, part_id: str) -> List[Part]:
 
 
 def delete_part(db: Session, part_id: str) -> None:
-    part = get_part(db, part_id)
+    part, _ = lock_style_group(db, Part, part_id)
     if part is None:
         raise ValueError(f"Part not found: {part_id}")
     if db.query(CompositePlatingTarget).filter(
@@ -420,6 +422,7 @@ def delete_part(db: Session, part_id: str) -> None:
     has_children = db.query(Part).filter(Part.parent_part_id == part_id).first() is not None
     if has_children:
         raise ValueError("该配件存在颜色变体，请先删除所有变体后再删除根配件")
+    promote_style_member(db, Part, part)
     db.delete(part)
     db.flush()
 

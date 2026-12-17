@@ -15,7 +15,7 @@
     <!-- Stat Strip -->
     <div class="stat-strip">
       <div class="stat-card"><div class="stat-label">饰品总数</div><div class="stat-value mono">{{ rows.length }}</div></div>
-      <div class="stat-card"><div class="stat-label">低库存预警</div><div class="stat-value mono" :class="{ 'stat-danger': lowStockCount > 0 }">{{ lowStockCount }}</div></div>
+      <div v-if="canViewStock" class="stat-card"><div class="stat-label">低库存预警</div><div class="stat-value mono" :class="{ 'stat-danger': lowStockCount > 0 }">{{ lowStockCount }}</div></div>
       <div class="stat-card"><div class="stat-label">已停用</div><div class="stat-value mono">{{ inactiveCount }}</div></div>
     </div>
 
@@ -52,13 +52,6 @@
     <!-- Create / Edit Modal -->
     <n-modal v-model:show="showModal" preset="card" :title="modalTitle" :style="{ width: isMobile ? '95vw' : '480px' }">
       <form @submit.prevent="save">
-      <n-alert
-        v-if="copySourceId"
-        type="warning"
-        style="margin-bottom: 12px;"
-      >
-        从 <b>{{ copySourceId }} {{ copySourceName }}</b> 复制（含 BOM 配件清单）。类目和单位预填源饰品，可分别设置。
-      </n-alert>
       <n-form ref="formRef" :model="form" label-placement="left" label-width="100">
         <n-form-item label="名称" path="name" :rule="{ required: true, message: '请输入名称' }">
           <n-input v-model:value="form.name" />
@@ -109,30 +102,15 @@
       </template>
     </n-modal>
 
-    <!-- Add Sibling Modal -->
-    <n-modal v-model:show="showSiblingModal" preset="card" :style="{ width: isMobile ? '95vw' : '480px' }">
-      <template #header>添加同款 · 将生成 {{ siblingBase?.style_group || siblingBase?.id }}-新后缀</template>
-      <n-form label-placement="left" label-width="100">
-        <n-alert type="warning" style="margin-bottom:12px;">归属款式组 <b>{{ siblingBase?.id }} {{ siblingBase?.name }}</b>，已预填并带入基准 BOM。类目与单位分别设置，改变单位不会换算用料。</n-alert>
-        <n-form-item label="类目"><n-select v-model:value="siblingForm.category" :options="categoryOptions" placeholder="请选择饰品类型" /></n-form-item>
-        <n-form-item label="名称"><n-input v-model:value="siblingForm.name" /></n-form-item>
-        <n-form-item label="图片">
-          <n-space vertical style="width:100%;">
-            <n-space align="center" style="width:100%;">
-              <n-input v-model:value="siblingForm.image" placeholder="上传后自动填充，也可手动输入 URL" />
-              <n-button @click="openImageModal(null)">上传图片</n-button>
-            </n-space>
-            <n-image v-if="siblingForm.image" :src="siblingForm.image" :width="72" :height="72" object-fit="cover" style="border-radius:12px;" />
-          </n-space>
-        </n-form-item>
-        <n-form-item label="颜色"><n-input v-model:value="siblingForm.color" /></n-form-item>
-        <n-form-item label="计量单位"><n-select v-model:value="siblingForm.unit" :options="unitOptions" /></n-form-item>
-        <n-form-item label="零售价"><n-input-number v-model:value="siblingForm.retail_price" :min="0" :precision="7" :format="fmtPrice" :parse="parseNum" style="width:100%;" /></n-form-item>
-        <n-form-item label="批发价"><n-input-number v-model:value="siblingForm.wholesale_price" :min="0" :precision="7" :format="fmtPrice" :parse="parseNum" style="width:100%;" /></n-form-item>
-      </n-form>
-      <template #footer><n-space justify="end"><n-button @click="showSiblingModal = false">取消</n-button><n-button type="primary" :loading="siblingSaving" @click="saveSibling">创建同款</n-button></n-space></template>
-    </n-modal>
-
+    <BatchSeriesCopyDialog
+      v-if="seriesSourceId"
+      kind="jewelry"
+      :source-id="seriesSourceId"
+      :category-options="categoryOptions"
+      :unit-options="unitOptions"
+      @close="seriesSourceId = null"
+      @saved="onSeriesCopied"
+    />
     <ImageUploadModal
       v-model:show="showImageModal"
       kind="jewelry"
@@ -148,17 +126,18 @@ import { useRouter } from 'vue-router'
 import { useMessage, useDialog } from 'naive-ui'
 import { ChevronForward } from '@vicons/ionicons5'
 import { useIsMobile } from '@/composables/useIsMobile'
-import { invalidateRetainedList, useRetainedList } from '@/composables/useRetainedList'
+import { useRetainedList } from '@/composables/useRetainedList'
 import {
   NSpace, NButton, NSelect, NInput, NInputNumber, NForm, NFormItem,
-  NModal, NDataTable, NSpin, NEmpty, NImage, NDropdown, NAlert, NTooltip,
+  NModal, NDataTable, NSpin, NEmpty, NImage, NDropdown, NTooltip,
 } from 'naive-ui'
-import { listJewelries, createJewelry, updateJewelry, updateJewelryStatus, deleteJewelry, copyJewelry, addJewelrySibling } from '@/api/jewelries'
+import { listJewelries, createJewelry, updateJewelry, updateJewelryStatus, deleteJewelry } from '@/api/jewelries'
 import { batchGetStock } from '@/api/inventory'
 import { renderImageThumb, fmtMoney, fmtPrice, parseNum } from '@/utils/ui'
 import { jewelryCategoryOptions as categoryOptions, jewelryUnitOptions as unitOptions, isJewelryType, jewelryCategoryLabel } from '@/utils/jewelryOptions'
 import { useAuthStore } from '@/stores/auth'
 import ImageUploadModal from '../../components/ImageUploadModal.vue'
+import BatchSeriesCopyDialog from '@/components/BatchSeriesCopyDialog.vue'
 
 const router = useRouter()
 const message = useMessage()
@@ -166,11 +145,8 @@ const dialog = useDialog()
 const authStore = useAuthStore()
 const { isMobile } = useIsMobile()
 const canUseStructures = computed(() => authStore.hasPermission('parts'))
-const modalTitle = computed(() => {
-  if (editingId.value) return '编辑饰品'
-  if (copySourceId.value) return '复制饰品'
-  return '新增饰品'
-})
+const canViewStock = computed(() => authStore.hasPermission('inventory'))
+const modalTitle = computed(() => editingId.value ? '编辑饰品' : '新增饰品')
 const loading = ref(true)
 const rows = ref([])
 const filterStatus = ref(null)
@@ -307,18 +283,22 @@ const saving = ref(false)
 const formRef = ref(null)
 const form = reactive({ name: '', image: '', category: null, color: '', unit: null, retail_price: null, wholesale_price: null })
 
-// Add-sibling modal state
-const showSiblingModal = ref(false)
-const siblingSaving = ref(false)
-const siblingBase = ref(null)
-const siblingForm = reactive({ name: '', category: null, image: '', color: '', unit: null, retail_price: null, wholesale_price: null })
-
 // Image upload modal state
 const showImageModal = ref(false)
 const currentUploadItemId = ref(null)
 
-const copySourceId = ref(null)
-const copySourceName = ref('')
+const seriesSourceId = ref(null)
+
+async function onSeriesCopied({ root_id, items }) {
+  seriesSourceId.value = null
+  message.success(`已创建 ${items.length} 条饰品并归到系列主体`)
+  clearTimeout(_searchTimer)
+  searchName.value = ''
+  filterCategory.value = undefined
+  filterStatus.value = null
+  expandedGroups.add(root_id)
+  await load()
+}
 
 let loadRevision = 0
 const load = async (background = false) => {
@@ -332,10 +312,10 @@ const load = async (background = false) => {
     if (category && category !== '__pending__') params.category = category
     const { data: jewelries } = await listJewelries(params)
     if (revision !== loadRevision) return
-    const stockMap = jewelries.length
-      ? (await batchGetStock('jewelry', jewelries.map((j) => j.id))).data : {}
+    const stockMap = canViewStock.value && jewelries.length
+      ? (await batchGetStock('jewelry', jewelries.map((j) => j.id))).data : null
     if (revision !== loadRevision) return
-    let mapped = jewelries.map((j) => ({ ...j, stock: stockMap[j.id] ?? 0 }))
+    let mapped = jewelries.map((j) => ({ ...j, stock: stockMap ? stockMap[j.id] ?? 0 : null }))
     if (category === '__pending__') mapped = mapped.filter((j) => !isJewelryType(j.category))
     rows.value = mapped
   } finally {
@@ -351,13 +331,11 @@ const debouncedLoad = () => {
 
 const openCreate = () => {
   editingId.value = null
-  copySourceId.value = null
   Object.assign(form, { name: '', image: '', category: null, color: '', unit: null, retail_price: null, wholesale_price: null })
   showModal.value = true
 }
 
 const openEdit = (row) => {
-  copySourceId.value = null
   editingId.value = row.id
   const cat = isJewelryType(row.category) ? row.category : null
   Object.assign(form, {
@@ -372,59 +350,13 @@ const openEdit = (row) => {
   showModal.value = true
 }
 
-const openCopy = (row) => {
-  editingId.value = null
-  copySourceId.value = row.id
-  copySourceName.value = row.name
-  const cat = isJewelryType(row.category) ? row.category : null
-  Object.assign(form, {
-    name: `${row.name}-副本`,
-    image: row.image || '',
-    category: cat,
-    color: row.color || '',
-    unit: row.unit || null,
-    retail_price: row.retail_price ?? null,
-    wholesale_price: row.wholesale_price ?? null,
-  })
-  showModal.value = true
-}
-
-function openAddSibling(row) {
-  siblingBase.value = row
-  Object.assign(siblingForm, {
-    name: row.name, category: isJewelryType(row.category) ? row.category : null, image: row.image || '', color: row.color || '',
-    unit: row.unit || null, retail_price: row.retail_price ?? null, wholesale_price: row.wholesale_price ?? null,
-  })
-  showSiblingModal.value = true
-}
-
-async function saveSibling() {
-  if (!isJewelryType(siblingForm.category) || !siblingForm.unit) {
-    message.warning('请分别选择饰品类型和计量单位')
-    return
-  }
-  siblingSaving.value = true
-  try {
-    await addJewelrySibling(siblingBase.value.id, { ...siblingForm })
-    message.success('已添加同款')
-    showSiblingModal.value = false
-    await load()
-  } catch (e) {
-    message.error(e.response?.data?.detail || '添加失败')
-  } finally { siblingSaving.value = false }
-}
-
 const openImageModal = (id) => {
   currentUploadItemId.value = id
   showImageModal.value = true
 }
 
 const onImageUploaded = (url) => {
-  if (showSiblingModal.value) {
-    siblingForm.image = url
-  } else {
-    form.image = url
-  }
+  form.image = url
   load()
 }
 
@@ -437,17 +369,6 @@ const save = async () => {
       message.success('保存成功')
       showModal.value = false
       await load()
-    } else if (copySourceId.value) {
-      const { data: newJewelry } = await copyJewelry(copySourceId.value, { ...form })
-      message.success('复制成功')
-      copySourceId.value = null
-      copySourceName.value = ''
-      showModal.value = false
-      try {
-        await router.push(`/jewelries/${newJewelry.id}`)
-      } finally {
-        invalidateRetainedList('JewelryList')
-      }
     } else {
       await createJewelry(form)
       message.success('保存成功')
@@ -553,7 +474,8 @@ const columns = [
     title: '当前库存',
     key: 'stock',
     render: (r) => {
-      const stock = r.stock ?? 0
+      const stock = r.stock
+      if (stock == null) return '—'
       if (stock < LOW_STOCK) {
         return h('span', { class: 'stock-low mono' }, [
           String(stock),
@@ -577,53 +499,30 @@ const columns = [
     title: '操作',
     key: 'actions',
     width: 120,
-    render: (row) => {
-      if (row._isChild) {
-        // Child rows: detail, edit, more (no add-sibling)
-        return h(NSpace, { size: 6 }, () => [
-          h('button', { class: 'icon-btn', title: '详情', onClick: () => router.push(`/jewelries/${row.id}`) }, '→'),
-          h('button', { class: 'icon-btn', title: '编辑', onClick: () => openEdit(row) }, '✎'),
-          h(NDropdown, {
-            options: [
-              { label: '复制', key: 'copy' },
-              { label: '删除', key: 'delete' },
-            ],
-            onSelect: (key) => {
-              if (key === 'copy') openCopy(row)
-              if (key === 'delete') confirmDelete(row)
-            },
-          }, {
-            default: () => h('button', { class: 'icon-btn', title: '更多' }, '⋮'),
-          }),
-        ])
-      }
-      // Header rows and single rows: detail, add-sibling, more
-      return h(NSpace, { size: 6 }, () => [
-        h('button', { class: 'icon-btn', title: '详情', onClick: () => router.push(`/jewelries/${row.id}`) }, '→'),
-        h('button', { class: 'icon-btn', title: '添加同款', onClick: () => openAddSibling(row) }, '＋'),
-        h(NDropdown, {
-          options: [
-            { label: '编辑', key: 'edit' },
-            { label: '复制', key: 'copy' },
-            { label: '删除', key: 'delete' },
-          ],
-          onSelect: (key) => {
-            if (key === 'edit') openEdit(row)
-            if (key === 'copy') openCopy(row)
-            if (key === 'delete') confirmDelete(row)
-          },
-        }, {
-          default: () => h('button', { class: 'icon-btn', title: '更多' }, '⋮'),
-        }),
-      ])
-    },
+    render: (row) => h(NSpace, { size: 6 }, () => [
+      h('button', { class: 'icon-btn', title: '详情', onClick: () => router.push(`/jewelries/${row.id}`) }, '→'),
+      h('button', { class: 'icon-btn', title: '编辑', onClick: () => openEdit(row) }, '✎'),
+      h(NDropdown, {
+        trigger: 'click',
+        options: [
+          { label: '复制到系列', key: 'series-copy' },
+          { label: '删除', key: 'delete' },
+        ],
+        onSelect: (key) => {
+          if (key === 'series-copy') seriesSourceId.value = row.id
+          if (key === 'delete') confirmDelete(row)
+        },
+      }, {
+        default: () => h('button', { class: 'icon-btn', title: '更多' }, '⋮'),
+      }),
+    ]),
   },
 ]
 
 useRetainedList('JewelryList', load)
 onDeactivated(() => {
+  seriesSourceId.value = null
   showModal.value = false
-  showSiblingModal.value = false
   showImageModal.value = false
 })
 onUnmounted(() => clearTimeout(_searchTimer))

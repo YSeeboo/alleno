@@ -22,6 +22,8 @@ class Part(Base):
     assembly_cost = Column(Numeric(18, 7), nullable=True)
     spec = Column(String, nullable=True)
     parent_part_id = Column(String, ForeignKey("part.id"), nullable=True)
+    # 款式主体的配件编号；与颜色／规格变体的 parent_part_id 独立。
+    style_group = Column(String, nullable=True, index=True)
     is_composite = Column(Boolean, nullable=False, server_default="false")
     size_tier = Column(String, nullable=False, server_default="small")
     # Per-part overrides for the size_tier default buffer rule. NULL = use tier default.

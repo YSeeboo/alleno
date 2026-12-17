@@ -330,6 +330,15 @@
       </template>
     </n-modal>
 
+    <BatchSeriesCopyDialog
+      v-if="seriesSourceId"
+      kind="part"
+      :source-id="seriesSourceId"
+      :category-options="categoryOptions"
+      :unit-options="unitOptions"
+      @close="seriesSourceId = null"
+      @saved="onSeriesCopied"
+    />
     <ImageUploadModal
       v-model:show="showImageModal"
       kind="part"
@@ -370,6 +379,7 @@ import { renderNamedImage, fmtMoney, fmtPrice, parseNum } from '@/utils/ui'
 import ImageUploadModal from '../../components/ImageUploadModal.vue'
 import BatchImageUpload from '@/components/BatchImageUpload.vue'
 import PartGroupToggle from '@/components/PartGroupToggle.vue'
+import BatchSeriesCopyDialog from '@/components/BatchSeriesCopyDialog.vue'
 import { pushBatch } from '@/utils/recentImports'
 import { useAuthStore } from '@/stores/auth'
 import { usePartCategories } from '@/composables/usePartCategories'
@@ -403,37 +413,52 @@ const compositeCount = computed(() => rows.value.filter((r) => r.is_composite).l
 const lowStockCount = computed(() => rows.value.filter((r) => r.stock < 10).length)
 const rootCount = computed(() => rows.value.filter(r => !r.parent_part_id).length)
 
-// Grouping tree: root parts (parent_part_id == null) with their variant children
-const expanded = ref(new Set())
-function toggleGroup(row) {
-  if (row._isChild || !row._children?.length) return
-  const s = new Set(expanded.value)
-  s.has(row.id) ? s.delete(row.id) : s.add(row.id)
-  expanded.value = s
-}
-const displayRows = computed(() => {
-  const variantsByRoot = new Map()
-  const loadedIds = new Set(rows.value.map(r => r.id))
+const expanded = reactive(new Set())
+const seriesSourceId = ref(null)
+const displayTree = computed(() => {
+  const byId = new Map(rows.value.map(row => [row.id, row]))
+  const children = new Map()
+  const parentIds = new Map()
   const roots = []
-  for (const r of rows.value) {
-    if (r.parent_part_id && loadedIds.has(r.parent_part_id)) {
-      if (!variantsByRoot.has(r.parent_part_id)) variantsByRoot.set(r.parent_part_id, [])
-      variantsByRoot.get(r.parent_part_id).push(r)
-    } else roots.push(r)
+  for (const row of rows.value) {
+    const subject = byId.get(row.style_group)
+    const variantRoot = byId.get(row.parent_part_id)
+    const isSeriesMember = subject && subject.id !== row.id
+    // A variant can itself be a series subject. Keep it under its variant root,
+    // unless that root is a member of another series (which could loop back).
+    const parent = isSeriesMember ? subject :
+      variantRoot && (!row.style_group || !variantRoot.style_group || variantRoot.style_group === variantRoot.id) ? variantRoot : null
+    if (parent) {
+      if (!children.has(parent.id)) children.set(parent.id, [])
+      children.get(parent.id).push({ ...row, _relation: isSeriesMember ? '系列' : '变体' })
+      parentIds.set(row.id, parent.id)
+    } else roots.push(row)
   }
-  return roots.map((root) => {
-    const children = (variantsByRoot.get(root.id) || []).slice().sort((a, b) => a.id.localeCompare(b.id))
-    return { ...root, _children: children, _isChild: !!root.parent_part_id }
-  })
+  for (const siblings of children.values()) siblings.sort((a, b) => a.id.localeCompare(b.id))
+  return { roots, children, parentIds }
 })
 const tableData = computed(() => {
+  const { roots, children } = displayTree.value
   const out = []
-  for (const r of displayRows.value) {
-    out.push(r)
-    if (expanded.value.has(r.id)) for (const c of r._children) out.push({ ...c, _isChild: true })
+  function add(row, level) {
+    const childRows = children.get(row.id) || []
+    out.push({ ...row, _level: level, _children: childRows })
+    if (expanded.has(row.id)) childRows.forEach(child => add(child, level + 1))
   }
+  roots.forEach(row => add(row, 0))
   return out
 })
+
+async function onSeriesCopied({ root_id, items }) {
+  seriesSourceId.value = null
+  message.success(`已创建 ${items.length} 条配件并归到系列主体`)
+  clearTimeout(_searchTimer)
+  searchName.value = ''
+  searchCategory.value = null
+  await load()
+  allPartsForSelect.value = rows.value
+  for (let id = root_id; id; id = displayTree.value.parentIds.get(id)) expanded.add(id)
+}
 
 const batchMode = ref(false)
 const checkedPartIds = ref([])
@@ -896,9 +921,10 @@ const columns = [
       return h(PartGroupToggle, {
         partId: row.id,
         partName: row.name,
-        childCount: row._isChild ? 0 : (row._children?.length || 0),
-        expanded: expanded.value.has(row.id),
-        onToggle: () => toggleGroup(row),
+        childCount: row._children.length,
+        groupLabel: row._children.some(child => child._relation === '系列') ? '关联配件' : '子配件',
+        expanded: expanded.has(row.id),
+        onToggle: () => expanded.has(row.id) ? expanded.delete(row.id) : expanded.add(row.id),
       })
     },
   },
@@ -913,10 +939,14 @@ const columns = [
       if (row.is_composite) {
         children.push(h('span', { class: 'tag-combo' }, '组合'))
       }
-      if (!row._isChild && row._children && row._children.length) {
-        children.push(h('span', { class: 'count-pill' }, `变体×${row._children.length}`))
+      for (const relation of ['系列', '变体']) {
+        const count = row._children.filter(child => child._relation === relation).length
+        if (count) children.push(h('span', { class: 'count-pill' }, `${relation}×${count}`))
       }
-      return h('div', { class: row._isChild ? 'cell-name-wrap pt-indent' : 'cell-name-wrap' }, children)
+      if (row.parent_part_id && row._relation !== '变体') {
+        children.push(h('span', { class: 'count-pill', title: `父配件：${row.parent_part_id}` }, '变体'))
+      }
+      return h('div', { class: 'cell-name-wrap', style: { paddingLeft: `${row._level * 20}px` } }, children)
     },
   },
   { title: '类目', key: 'category', render: row => categoryLabel(row.category) },
@@ -985,11 +1015,14 @@ const columns = [
           onClick: () => openEdit(row),
         }, '✎'),
         h(NDropdown, {
+          trigger: 'click',
           options: [
+            { label: '批量复制', key: 'series-copy' },
             { label: '入库', key: 'stock' },
             { label: '删除', key: 'delete' },
           ],
           onSelect: (key) => {
+            if (key === 'series-copy') seriesSourceId.value = row.id
             if (key === 'stock') openStock(row)
             if (key === 'delete') confirmDelete(row)
           },
@@ -1011,6 +1044,7 @@ useRetainedList('PartList', (background) => {
   return load(background)
 })
 onDeactivated(() => {
+  seriesSourceId.value = null
   showBatchCategory.value = false
   showModal.value = false
   showImageModal.value = false
@@ -1369,8 +1403,5 @@ onUnmounted(() => clearTimeout(_searchTimer))
   background: #EEF1F4;
   color: #475569;
   margin-left: 6px;
-}
-.pt-indent {
-  padding-left: 26px;
 }
 </style>

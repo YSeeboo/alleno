@@ -6,6 +6,7 @@ from models.bom import Bom
 from models.jewelry import Jewelry
 from schemas.jewelry_options import JEWELRY_TYPES, LEGACY_JEWELRY_PREFIXES
 from services._helpers import _next_id, _next_id_by_category, keyword_filter
+from services.style_group import lock_style_group, promote_style_member
 
 _VALID_STATUSES = {"active", "inactive"}
 
@@ -71,24 +72,10 @@ def set_status(db: Session, jewelry_id: str, status: str) -> Jewelry:
 
 
 def delete_jewelry(db: Session, jewelry_id: str) -> None:
-    jewelry = get_jewelry(db, jewelry_id)
+    jewelry, _ = lock_style_group(db, Jewelry, jewelry_id)
     if jewelry is None:
         raise ValueError(f"Jewelry not found: {jewelry_id}")
-    # If this row is a style-group base (id == its own style_group), promote
-    # the lowest-id surviving member so the group keeps pointing at a live row
-    # instead of a deleted id. Deletes are not blocked — see design §6.
-    group = jewelry.style_group
-    if group is not None and jewelry.id == group:
-        remaining = (
-            db.query(Jewelry)
-            .filter(Jewelry.style_group == group, Jewelry.id != jewelry_id)
-            .all()
-        )
-        if remaining:
-            new_base_id = min(m.id for m in remaining)
-            for m in remaining:
-                m.style_group = new_base_id
-            db.flush()
+    promote_style_member(db, Jewelry, jewelry)
     db.delete(jewelry)
     db.flush()
 
@@ -122,23 +109,30 @@ def _next_sibling_suffix(db: Session, group: str) -> str:
     return _num_to_suffix((max(nums) + 1) if nums else 1)
 
 
+def create_jewelry_group_member(db: Session, group: str, data: dict) -> Jewelry:
+    """Allocate a member ID while the caller holds the style-group lock."""
+    _validate_category(data.get("category"))
+    suffix = _next_sibling_suffix(db, group)
+    fields = {k: v for k, v in data.items() if k in _JEWELRY_MODEL_FIELDS and k not in {"id", "style_group"}}
+    member = Jewelry(id=f"{group}-{suffix}", style_group=group, **fields)
+    db.add(member)
+    db.flush()
+    return member
+
+
 def add_jewelry_sibling(db: Session, base_id: str, override_data: dict) -> Jewelry:
     """以 base_id 为参照创建一条同款饰品（同 style_group，带后缀 ID，复制 BOM）。"""
-    base = get_jewelry(db, base_id)
+    base, group_base = lock_style_group(db, Jewelry, base_id)
     if base is None:
         raise ValueError(f"Jewelry not found: {base_id}")
     if "category" in (override_data or {}):
         _validate_category(override_data["category"])
     # 不嵌套：解析到基准组键
     group = base.style_group or base.id
-    group_base = base if group == base.id else get_jewelry(db, group)
     # 回填基准自身的 style_group（首次成组）
     if group_base is not None and group_base.style_group is None:
         group_base.style_group = group
         db.flush()
-
-    suffix = _next_sibling_suffix(db, group)
-    new_id = f"{group}-{suffix}"
 
     src = group_base if group_base is not None else base
     base_data = {
@@ -154,18 +148,12 @@ def add_jewelry_sibling(db: Session, base_id: str, override_data: dict) -> Jewel
         "status": src.status,
     }
     safe_override = dict(override_data or {})
-    merged = {**base_data, **safe_override}
-    _validate_category(merged["category"])
-    fields = {k: v for k, v in merged.items() if k in _JEWELRY_MODEL_FIELDS and k != "style_group"}
-
-    sibling = Jewelry(id=new_id, style_group=group, **fields)
-    db.add(sibling)
-    db.flush()
+    sibling = create_jewelry_group_member(db, group, {**base_data, **safe_override})
 
     for src_bom in db.query(Bom).filter(Bom.jewelry_id == src.id).all():
         db.add(Bom(
             id=_next_id(db, Bom, "BM"),
-            jewelry_id=new_id,
+            jewelry_id=sibling.id,
             part_id=src_bom.part_id,
             qty_per_unit=src_bom.qty_per_unit,
         ))

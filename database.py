@@ -166,6 +166,9 @@ def ensure_schema_compat(target_engine=None):
             if "parent_part_id" not in columns:
                 conn.execute(text("ALTER TABLE part ADD COLUMN parent_part_id VARCHAR NULL REFERENCES part(id)"))
                 logger.warning("Added missing part.parent_part_id column")
+            if "style_group" not in columns:
+                conn.execute(text("ALTER TABLE part ADD COLUMN IF NOT EXISTS style_group VARCHAR NULL"))
+                logger.warning("Added missing part.style_group column")
             if "spec" not in columns:
                 conn.execute(text("ALTER TABLE part ADD COLUMN spec VARCHAR NULL"))
                 logger.warning("Added missing part.spec column")

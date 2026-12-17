@@ -56,6 +56,7 @@ class PartResponse(BaseModel):
     wholesale_price: Optional[float] = None
     parent_part_id: Optional[str] = None
     is_composite: bool = False
+    style_group: Optional[str] = None
     size_tier: SizeTier = "small"
     buffer_ratio_override: Optional[float] = None
     buffer_floor_override: Optional[int] = None

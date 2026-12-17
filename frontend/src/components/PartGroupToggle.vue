@@ -5,8 +5,8 @@
     class="part-group-toggle"
     :class="{ 'is-expanded': expanded }"
     :aria-expanded="expanded"
-    :aria-label="`${expanded ? '收起' : '展开'} ${partName || partId} 的 ${childCount} 个子配件`"
-    :title="`${expanded ? '收起' : '展开'}子配件`"
+    :aria-label="`${expanded ? '收起' : '展开'} ${partName || partId} 的 ${childCount} 个${groupLabel}`"
+    :title="`${expanded ? '收起' : '展开'}${groupLabel}`"
     @click.stop="$emit('toggle')"
   >
     <span class="part-group-arrow" aria-hidden="true">
@@ -27,6 +27,7 @@ defineProps({
   partId: { type: String, required: true },
   partName: { type: String, default: '' },
   childCount: { type: Number, default: 0 },
+  groupLabel: { type: String, default: '子配件' },
   expanded: { type: Boolean, default: false },
 })
 

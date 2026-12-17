@@ -13,8 +13,10 @@ from services.part import PART_CATEGORY_OPTIONS, UNCLASSIFIED_PART_CATEGORY, bat
 from services.part_bom import set_part_bom, get_part_bom, delete_part_bom_item, set_part_bom_batch
 from services.part_import import build_parts_import_template, import_parts_excel
 from api._errors import service_errors
+from api.series_copy import parts_router as series_copy_router
 
 router = APIRouter(prefix="/api/parts", tags=["parts"])
+router.include_router(series_copy_router)
 
 
 @router.post("/", response_model=PartResponse, status_code=201)
