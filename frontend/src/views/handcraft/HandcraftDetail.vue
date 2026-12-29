@@ -1647,7 +1647,7 @@ async function onProductionLinked() {
 const renderPartOrderLinkCell = row => {
   const links = partItemOrderLinks.value[row.id] || []
   return links.length ? h('div', links.map(link => h('div', { key: link.link_id }, [
-    h(RouterLink, { to: `/orders/${encodeURIComponent(link.order_id)}/production` }, { default: () => link.order_id }),
+    h(RouterLink, { to: { path: `/orders/${encodeURIComponent(link.order_id)}/production`, hash: '#handcraft-production' } }, { default: () => link.order_id }),
     ' · 旧整行关联',
   ]))) : '—'
 }

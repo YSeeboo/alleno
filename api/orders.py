@@ -24,6 +24,8 @@ from schemas.order import (
 )
 from typing import Optional
 from schemas.order_cost_snapshot import OrderCostSnapshotResponse
+from schemas.order_handcraft_progress import OrderHandcraftProgress
+from services.order_handcraft_progress import get_order_handcraft_progress
 from schemas.order_dedicated_material import (
     DedicatedMaterialCreate, DedicatedMaterialPart, DedicatedMaterialResponse, DedicatedMaterialUpdate,
 )
@@ -127,6 +129,13 @@ def api_order_production(order_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail=f"Order {order_id} not found")
     with service_errors():
         return order_production(db, order_id)
+
+
+@router.get("/{order_id}/handcraft-progress", response_model=OrderHandcraftProgress)
+def api_order_handcraft_progress(order_id: str, db: Session = Depends(get_db)):
+    if get_order(db, order_id) is None:
+        raise HTTPException(status_code=404, detail=f"Order {order_id} not found")
+    return get_order_handcraft_progress(db, order_id)
 
 
 @router.get("/{order_id}/dedicated-material-options", response_model=list[DedicatedMaterialPart])

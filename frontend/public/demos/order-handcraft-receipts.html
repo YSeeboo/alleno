@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>订单商品详情 · 手工回货 Demo</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #26312d;
+      --muted: #65716b;
+      --line: #e6ebe8;
+      --green: #1e7557;
+      --green-dark: #185c47;
+      --green-light: #edf7f1;
+      --amber: #845c24;
+      --amber-light: #fbf2e3;
+      --received-fill: #3d9673;
+      --loss-fill: #c58625;
+      --pending-fill: #e0e6e2;
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background: #f7f8f9;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; }
+    h1, h2, p, dl, dd { margin: 0; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+    .sidebar { background: #202522; color: #b7c4bc; padding: 24px 16px; }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; color: #f4f9f6; font-weight: 700; letter-spacing: .12em; }
+    .brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: #31644f; letter-spacing: 0; }
+    .menu { margin-top: 34px; }
+    .menu-label { display: block; padding: 0 10px 8px; color: #9caea3; font-size: 11px; }
+    .menu-item { display: block; padding: 9px 12px; margin: 3px 0; border-radius: 6px; font-size: 13px; }
+    .menu-item[aria-current] { background: #2b4237; color: #e2f3e9; font-weight: 600; }
+    main { width: 100%; max-width: 1460px; margin: 0 auto; padding: 26px 32px 40px; }
+    .demo-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 18px; padding: 11px 14px; border: 1px solid #dce9e2; border-radius: 8px; background: #f0f6f2; margin-bottom: 24px; }
+    .demo-controls p { color: var(--muted); font-size: 12px; }
+    .demo-controls strong { color: var(--green-dark); margin-right: 6px; }
+    .demo-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+    .demo-buttons button, .close-dialog { padding: 5px 10px; border: 1px solid #d1dfd6; border-radius: 6px; background: #fff; font-size: 12px; }
+    .demo-buttons button[aria-pressed="true"] { background: var(--green-dark); border-color: var(--green-dark); color: #fff; }
+    .breadcrumb, .subheading { color: var(--muted); font-size: 12px; }
+    .title-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 5px 0 3px; }
+    h1 { font-size: 27px; line-height: 1.3; }
+    .pill { display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; line-height: 1.4; }
+    .pill.waiting, .pill.shared, .pill.loss { background: var(--amber-light); color: var(--amber); }
+    .pill.partial, .pill.complete { background: #dff0e6; color: var(--green-dark); }
+    .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin: 18px 0; }
+    .tabs span { padding-bottom: 9px; color: var(--muted); font-size: 13px; }
+    .tabs [aria-current] { color: var(--green-dark); font-weight: 650; border-bottom: 2px solid var(--green); }
+    .overview { display: grid; grid-template-columns: 1.25fr repeat(4, 1fr); background: #fff; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 22px; }
+    .overview div { padding: 10px 15px; }
+    .overview div + div { border-left: 1px solid var(--line); }
+    .overview dt { color: var(--muted); font-size: 11px; }
+    .overview dd { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .section-heading { margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+    h2 { font-size: 16px; }
+    .count { background: #e9edeb; color: #4f6057; }
+    .table-panel { background: #fff; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 13px 12px; text-align: left; }
+    thead th { font-size: 12px; font-weight: 600; color: #536159; background: #fafbfa; white-space: nowrap; }
+    thead th.receipt-heading { color: var(--green-dark); background: var(--green-light); }
+    tbody tr { border-top: 1px solid var(--line); }
+    tbody th { font-weight: 400; }
+    .item { display: flex; align-items: center; gap: 10px; }
+    .thumb { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 7px; background: #f4efe7; color: #90632f; }
+    .thumb svg { width: 31px; height: 31px; }
+    .item strong, .value { font-weight: 650; }
+    .value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .muted, .meta { color: var(--muted); }
+    .meta { display: block; font-size: 11px; margin-top: 3px; }
+    .receipt-cell { background: #f7fbf8; min-width: 162px; }
+    .receipt-button { display: grid; gap: 3px; justify-items: start; width: 100%; position: relative; text-align: left; padding: 5px 20px 5px 5px; margin: -5px 0 -5px -5px; border: 0; border-radius: 5px; background: transparent; }
+    .receipt-button:hover { background: #eaf4ee; }
+    .receipt-button svg { position: absolute; right: 4px; top: 16px; color: var(--green); }
+    .receipt-quantity { font-weight: 700; font-size: 16px; color: var(--green-dark); }
+    .receipt-quantity small { margin-right: 5px; color: var(--muted); font-size: 11px; font-weight: 500; }
+    .shared .receipt-quantity, .waiting .receipt-quantity, .loss .receipt-quantity { color: var(--ink); }
+    .receipt-progress { display: flex; width: 100%; height: 6px; margin-block: 2px; overflow: hidden; border-radius: 999px; background: var(--pending-fill); }
+    .receipt-progress > span { flex: none; }
+    .receipt-progress .received { width: var(--received); background: var(--received-fill); }
+    .receipt-progress .lost { width: var(--lost); background: var(--loss-fill); }
+    .receipt-note { font-size: 11px; color: var(--muted); }
+    .shared .receipt-note, .loss .receipt-note { color: var(--amber); }
+    .table-note { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-top: 9px; color: var(--muted); font-size: 12px; }
+    .legend { display: flex; gap: 12px; margin: 0; padding: 0; list-style: none; }
+    .legend li { display: flex; align-items: center; gap: 4px; }
+    .legend li::before { content: ''; width: 10px; height: 6px; border-radius: 3px; background: var(--swatch); }
+    .legend .received { --swatch: var(--received-fill); }
+    .legend .lost { --swatch: var(--loss-fill); }
+    .legend .pending { --swatch: var(--pending-fill); }
+    .mobile-label { display: none; }
+    dialog { width: min(580px, calc(100% - 28px)); max-height: calc(100dvh - 28px); padding: 20px; border: 1px solid var(--line); border-radius: 11px; color: var(--ink); }
+    dialog::backdrop { background: #18251f70; }
+    .dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .close-dialog { flex: none; }
+    .dialog-summary { margin: 15px 0; padding: 11px 13px; background: var(--green-light); border-radius: 6px; }
+    .dialog-summary p { margin-top: 5px; color: var(--muted); font-size: 12px; }
+    .batch { padding: 11px 13px; border: 1px solid var(--line); border-radius: 6px; }
+    .batch + .batch { margin-top: 9px; }
+    .batch-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+    .batch-heading h3 { font-size: 14px; margin: 0; }
+    .batch-metrics { margin-block: 5px; color: var(--muted); font-size: 12px; }
+    .batch .receipt-progress { margin-block: 7px 9px; }
+    .records { padding: 0; margin: 5px 0 0; list-style: none; }
+    .records li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0 1px; border-top: 1px solid var(--line); font-size: 12px; }
+    .records li + li { margin-top: 6px; }
+    @media (max-width: 1180px) {
+      .shell { grid-template-columns: 166px minmax(0, 1fr); }
+      main { padding-inline: 22px; }
+      th, td { padding-inline: 9px; }
+    }
+    @media (max-width: 1030px) {
+      .shell { grid-template-columns: minmax(0, 1fr); }
+      .sidebar { display: none; }
+    }
+    @media (max-width: 800px) {
+      main { padding: 14px 12px 24px; }
+      .demo-controls { margin-bottom: 16px; }
+      .overview { display: none; }
+      h1 { font-size: 22px; }
+      thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      table, tbody { display: block; }
+      tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 8px 10px; }
+      tbody tr:first-child { border-top: 0; }
+      tbody th, td { padding: 7px 3px; }
+      .item-heading { grid-column: 1 / -1; }
+      .item { gap: 8px; }
+      .thumb { width: 34px; height: 34px; }
+      .thumb svg { width: 24px; height: 24px; }
+      .price { display: none; }
+      .receipt-cell { grid-column: 1 / -1; grid-row: 2; border-radius: 6px; padding: 6px 8px; }
+      .receipt-button { margin: 0; }
+      .mobile-label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="earrings" viewBox="0 0 32 32"><path d="M10 19v-8a3 3 0 0 1 6 0m5 8v-7a3 3 0 0 1 6 0" stroke="currentColor" stroke-width="1.5" fill="none"/><circle cx="10" cy="22" r="4" fill="#fffaf0" stroke="currentColor"/><circle cx="21" cy="22" r="4" fill="#fffaf0" stroke="currentColor"/></symbol>
+    <symbol id="necklace" viewBox="0 0 32 32"><path d="M5 7c1 7 5 12 11 14 6-2 10-7 11-14" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M16 20l3 4-3 4-3-4z" fill="#fffaef" stroke="currentColor"/></symbol>
+    <symbol id="ring" viewBox="0 0 32 32"><circle cx="16" cy="19" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11l2-4h4l2 4-4 3z" fill="#fffaf0" stroke="currentColor"/></symbol>
+    <symbol id="chevron" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"/></symbol>
+  </svg>
+  <div class="shell">
+    <aside class="sidebar" aria-label="系统侧栏示意">
+      <div class="brand"><span class="brand-mark">AL</span> ALLENOP</div>
+      <div class="menu">
+        <span class="menu-label">生产</span>
+        <span class="menu-item" aria-current="page">订单管理</span>
+        <span class="menu-item">电镀管理</span>
+        <span class="menu-item">手工管理</span>
+        <span class="menu-item">进度看板</span>
+      </div>
+    </aside>
+    <main>
+      <section class="demo-controls" aria-label="演示操作">
+        <p><strong>交互 Demo</strong> 小珍珠耳环分给两家手工，切换回收情景看订单如何显示。</p>
+        <div class="demo-buttons" role="group" aria-label="模拟手工回收进度">
+          <button type="button" data-step="0" aria-pressed="false">刚关联</button>
+          <button type="button" data-step="1" aria-pressed="true">欣华回 60 件</button>
+          <button type="button" data-step="2" aria-pressed="false">新艺回齐 40 件</button>
+          <button type="button" data-step="3" aria-pressed="false">新艺实回 38 件，损耗 2 件</button>
+        </div>
+        <span id="announcement" class="visually-hidden" role="status"></span>
+      </section>
+      <p class="breadcrumb">生产 / 订单管理 / OR-1042</p>
+      <header>
+        <div class="title-line"><h1>订单 OR-1042</h1><span class="pill waiting">生产中</span></div>
+        <p class="subheading">星河饰品 · 创建于 2026-12-03</p>
+      </header>
+      <div class="tabs" aria-label="订单页签示意">
+        <span aria-current="page">商品详情</span><span>生产安排</span><span>订单信息</span>
+      </div>
+      <dl class="overview" aria-label="订单概况">
+        <div><dt>订单总额</dt><dd>¥3,600.00</dd></div>
+        <div><dt>商品明细</dt><dd>3 项</dd></div>
+        <div><dt>足量交付</dt><dd>0 / 3 项</dd></div>
+        <div><dt>备货状态</dt><dd>待补齐</dd></div>
+        <div><dt>已确认出货</dt><dd>0 笔</dd></div>
+      </dl>
+      <section aria-labelledby="items-heading">
+        <div class="section-heading"><h2 id="items-heading">商品明细</h2><span class="pill count">3 项</span></div>
+        <div class="table-panel">
+          <table role="table" aria-label="订单商品明细">
+            <thead role="rowgroup"><tr role="row">
+              <th scope="col">商品 / 客户货号</th><th scope="col" class="price">单价 / 金额</th><th scope="col">订购</th><th scope="col">生产安排</th><th scope="col" class="receipt-heading">手工回货</th><th scope="col">已预留待发</th><th scope="col">已出货</th>
+            </tr></thead>
+            <tbody id="products" role="rowgroup"></tbody>
+          </table>
+        </div>
+        <div class="table-note">
+          <p>点「手工回货」可查看各商家的手工单、分次回收与损耗。</p>
+          <ul class="legend" aria-label="手工回货进度图例">
+            <li class="received">实收</li><li class="lost">损耗</li><li class="pending">待回</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+  </div>
+  <dialog id="receipt-dialog" aria-labelledby="dialog-title">
+    <header class="dialog-header">
+      <div><h2 id="dialog-title">手工回货记录</h2><p id="dialog-product" class="meta"></p></div>
+      <button class="close-dialog" type="button" autofocus>关闭</button>
+    </header>
+    <div class="dialog-summary" id="dialog-summary"></div>
+    <div id="dialog-batches"></div>
+  </dialog>
+  <script>
+    const xinhuaReceipt = { id: 'HCR-0091', date: '2026-12-08', count: 60 };
+    const xinyiReceipt = { id: 'HCR-0094', date: '2026-12-09', count: 40 };
+    const xinhuaReturned = { receipts: [xinhuaReceipt] };
+    const demoSteps = [
+      {},
+      { 'HC-0186': xinhuaReturned },
+      { 'HC-0186': xinhuaReturned, 'HC-0188': { receipts: [xinyiReceipt] } },
+      { 'HC-0186': xinhuaReturned, 'HC-0188': { receipts: [{ ...xinyiReceipt, count: 38 }], loss: 2 } },
+    ];
+    const products = [
+      {
+        name: '小珍珠耳环', code: 'XH-031', icon: 'earrings', price: 18, ordered: 100, reserved: 0,
+        sources: [
+          { id: 'HC-0186', supplier: '欣华手工', plan: 60, share: 60 },
+          { id: 'HC-0188', supplier: '新艺手工', plan: 40, share: 40 },
+        ],
+      },
+      {
+        name: '星芒吊坠项链', code: 'XH-032', icon: 'necklace', price: 22, ordered: 60, reserved: 0,
+        sources: [{
+          id: 'HC-0189', supplier: '新艺手工', plan: 100, share: 60, shared: true,
+          receipts: [{ id: 'HCR-0093', date: '2026-12-08', count: 50 }],
+        }],
+      },
+      { name: '细圈戒指', code: 'XH-033', icon: 'ring', price: 16, ordered: 30, reserved: 30, sources: [] },
+    ];
+    let step = 1;
+    const productRows = document.getElementById('products');
+    const stepButtons = document.querySelectorAll('[data-step]');
+    const dialog = document.getElementById('receipt-dialog');
+    const money = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
+    const sum = (entries, field) => entries.reduce((total, entry) => total + entry[field], 0);
+    const supplierCount = batches => new Set(batches.map(batch => batch.supplier)).size;
+
+    function productBatches(product) {
+      return product.sources.map(source => {
+        const { receipts = [], loss = 0 } = demoSteps[step][source.id] || source;
+        const received = sum(receipts, 'count');
+        return { ...source, receipts, received, loss, pending: Math.max(0, source.plan - received - loss) };
+      });
+    }
+
+    function receiptState(batches) {
+      const confirmed = batches.filter(batch => !batch.shared);
+      const received = sum(confirmed, 'received');
+      const planned = sum(batches, 'share');
+      const quantity = `${received} / ${planned} 件`;
+      if (batches.length === 1 && batches[0].shared) {
+        const [batch] = batches;
+        return { tone: 'shared', label: '整批已回', quantity: `${batch.received} / ${batch.plan} 件`, note: '本单回货待确认' };
+      }
+      if (confirmed.length !== batches.length) {
+        return { tone: 'shared', label: '本单回货待确认', quantity: confirmed.length ? `已核实 ${received} 件` : '—', note: '共用批次实收请在明细查看' };
+      }
+      const pending = sum(batches, 'pending');
+      const loss = sum(batches, 'loss');
+      const progress = { plan: planned, received, loss };
+      if (pending === 0 && loss > 0) {
+        return { tone: 'loss', label: '已结清 · 有损耗', quantity, progress, note: `确认损耗 ${loss} 件 · 待回 0 件` };
+      }
+      if (pending === 0) {
+        return { tone: 'complete', label: '已回齐', quantity, progress, note: `${supplierCount(batches)} 家手工均已结清` };
+      }
+      const waiting = batches.filter(batch => batch.pending > 0);
+      const waitingFor = waiting.length === 1 ? waiting[0].supplier : `${supplierCount(waiting)} 家手工`;
+      const lossNote = loss ? ` · 确认损耗 ${loss} 件` : '';
+      return {
+        tone: received > 0 ? 'partial' : 'waiting', label: received > 0 ? '部分回货' : '待回收', quantity, progress,
+        note: `待回 ${pending} 件 · ${waitingFor}${lossNote}`,
+      };
+    }
+
+    function progressBar({ plan, received, loss } = {}) {
+      if (!plan) return '';
+      const receivedPercent = Math.min(100, 100 * received / plan);
+      const lossPercent = Math.min(100 - receivedPercent, 100 * loss / plan);
+      return `<span class="receipt-progress" aria-hidden="true" style="--received: ${receivedPercent}%; --lost: ${lossPercent}%">
+        <span class="received"></span><span class="lost"></span>
+      </span>`;
+    }
+
+    function receiptContent(product, index, batches) {
+      if (!batches.length) return '<span class="muted">未关联手工</span><small class="meta">本行从现货备货</small>';
+      const state = receiptState(batches);
+      return `<button type="button" class="receipt-button ${state.tone}" data-receipt="${index}" aria-haspopup="dialog">
+        <span class="visually-hidden">${product.code} 手工回货：</span><span class="pill ${state.tone}">${state.label}</span>
+        <span class="receipt-quantity">${state.progress ? '<small>实收</small>' : ''}${state.quantity}</span>
+        ${progressBar(state.progress)}
+        <span class="receipt-note">${state.note}</span>
+        <svg width="15" height="15" aria-hidden="true"><use href="#chevron"/></svg>
+      </button>`;
+    }
+
+    function render() {
+      productRows.innerHTML = products.map((product, index) => {
+        const batches = productBatches(product);
+        const planNote = batches.length === 1 ? batches[0].id : `${supplierCount(batches)} 家手工 · ${batches.length} 张单`;
+        return `<tr role="row">
+          <th scope="row" class="item-heading"><div class="item">
+            <span class="thumb"><svg aria-hidden="true"><use href="#${product.icon}"/></svg></span>
+            <div><strong>${product.name}</strong><small class="meta">客户货号 ${product.code}</small></div>
+          </div></th>
+          <td class="price"><span class="value">${money.format(product.price)}</span><small class="meta">小计 ${money.format(product.price * product.ordered)}</small></td>
+          <td><span class="mobile-label" aria-hidden="true">订购</span><span class="value">${product.ordered} 件</span></td>
+          <td><span class="mobile-label" aria-hidden="true">生产安排</span>${batches.length ? `<span class="value">${sum(batches, 'share')} 件</span><small class="meta">${planNote}</small>` : '<span class="muted">—</span>'}</td>
+          <td class="receipt-cell"><span class="mobile-label" aria-hidden="true">手工回货</span>${receiptContent(product, index, batches)}</td>
+          <td><span class="mobile-label" aria-hidden="true">已预留待发</span><span class="value">${product.reserved} 件</span></td>
+          <td><span class="mobile-label" aria-hidden="true">已出货</span><span class="value">0 件</span></td>
+        </tr>`;
+      }).join('');
+      stepButtons.forEach(button => button.setAttribute('aria-pressed', Number(button.dataset.step) === step));
+    }
+
+    function showReceipts(product) {
+      const batches = productBatches(product);
+      const state = receiptState(batches);
+      document.getElementById('dialog-product').textContent = `${product.name} · 客户货号 ${product.code}`;
+      document.getElementById('dialog-summary').innerHTML = `<span class="pill ${state.tone}">${state.label}</span>
+        <strong>${state.quantity}</strong><p>本行安排 ${sum(batches, 'share')} 件 · ${state.note}</p>`;
+      document.getElementById('dialog-batches').innerHTML = batches.map(batch => {
+        const status = batch.pending > 0 ? `待回 ${batch.pending} 件` : '已结清';
+        const records = batch.receipts.length
+          ? batch.receipts.map(record => `<li><div><strong>${record.id}</strong><time class="meta" datetime="${record.date}">${record.date}</time></div><span class="value">+${record.count} 件</span></li>`).join('')
+          : '<li class="muted">暂无回收记录</li>';
+        return `<section class="batch">
+          <div class="batch-heading"><h3>${batch.supplier} · ${batch.id}</h3><span class="pill count">${status}</span></div>
+          <p class="batch-metrics">本行安排 ${batch.share} 件 · 整批实收 ${batch.received} / ${batch.plan} 件${batch.loss ? ` · 确认损耗 ${batch.loss} 件` : ''}</p>
+          ${batch.shared ? '<p class="batch-metrics">这条产出供多个订单，本单实收归属待确认。</p>' : progressBar(batch)}
+          <ul class="records" aria-label="分次回收">${records}</ul>
+        </section>`;
+      }).join('');
+      dialog.showModal();
+    }
+
+    stepButtons.forEach(button => button.addEventListener('click', () => {
+      step = Number(button.dataset.step);
+      render();
+      const product = products[0];
+      const state = receiptState(productBatches(product));
+      document.getElementById('announcement').textContent = `${product.code}：${state.label}，${state.quantity}，${state.note}`;
+    }));
+    productRows.addEventListener('click', event => {
+      const button = event.target.closest('[data-receipt]');
+      if (button) showReceipts(products[Number(button.dataset.receipt)]);
+    });
+    dialog.querySelector('.close-dialog').addEventListener('click', () => dialog.close());
+    render();
+  </script>
+</body>
+</html>

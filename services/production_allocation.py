@@ -8,7 +8,7 @@ import hashlib
 import json
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from models.bom import Bom
@@ -257,15 +257,25 @@ def _receipt_check(item, parent, rows, uses, allocated, received, *, comparable)
     }
 
 
+def output_loss_filter(source_type, order_id, item_id):
+    return and_(ProductionLoss.order_type == source_type, ProductionLoss.order_id == order_id,
+                ProductionLoss.item_id == item_id, ProductionLoss.item_type == (
+                    "plating_item" if source_type == "plating" else "handcraft_jewelry"))
+
+
+def actual_output_received(received_qty, loss_qty):
+    # The processing counter includes confirmed losses, which are not physical receipts.
+    return max(Decimal(0), Decimal(received_qty or 0) - loss_qty)
+
+
 def _source_view(db, source_type, item, parent):
     rows = source_rows(db, source_type, item.id)
     used = sum((r.quantity for r in rows), Decimal(0))
     legacy = legacy_source_claim(db, source_type, item.id)
     kind, pid = product_key(item, source_type)
-    losses = db.query(ProductionLoss).filter_by(order_type=source_type, order_id=parent.id, item_id=item.id,
-                                               item_type="plating_item" if source_type == "plating" else "handcraft_jewelry").all()
+    losses = db.query(ProductionLoss).filter(output_loss_filter(source_type, parent.id, item.id)).all()
     loss_qty = sum((Decimal(str(row.loss_qty)) for row in losses), Decimal(0))
-    received = max(Decimal(0), Decimal(item.received_qty or 0) - loss_qty)
+    received = actual_output_received(item.received_qty, loss_qty)
     product = _product(db, (kind, pid))
     unit_mismatch = _unit_mismatch(product, item)
     uses = []

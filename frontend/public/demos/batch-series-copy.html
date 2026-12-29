@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>批量复制到系列 · Allen Shop Demo</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      color: #212823;
+      background: #f6f7f5;
+      --muted: #5b6a61;
+      --line: #dce5de;
+      --green: #1e674d;
+      --soft-green: #eaf4ed;
+      --warning: #754b17;
+      --error: #a22f34;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    h1, h2, h3, p { margin: 0; }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; opacity: .5; }
+    :focus-visible { outline: 2px solid #22835c; outline-offset: 2px; }
+    .bar { background: #24352b; color: #fff; }
+    .bar-inner, main { max-width: 1120px; margin: auto; padding-inline: 24px; }
+    .bar-inner { display: flex; gap: 12px; align-items: center; min-height: 54px; }
+    .brand { font-weight: 700; letter-spacing: .1em; }
+    .demo-tag { font-size: 11px; font-weight: 650; background: #43584b; padding: 2px 8px; border-radius: 20px; }
+    main { padding-block: 28px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 21px; }
+    h3 { font-size: 15px; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .tabs { display: flex; gap: 8px; margin: 18px 0 12px; }
+    .button { border: 1px solid var(--line); border-radius: 7px; background: white; padding: 7px 12px; font-weight: 600; }
+    .button:hover:not(:disabled) { background: #f3f7f4; border-color: #a6baad; }
+    .primary, .button[aria-pressed='true'] { background: var(--green); color: white; border-color: var(--green); }
+    .primary:hover:not(:disabled), .button[aria-pressed='true']:hover:not(:disabled) { background: #164e3b; }
+    .text-button { background: none; border: 0; padding: 3px 5px; color: var(--green); font-weight: 600; font-size: 12px; }
+    .text-button:hover:not(:disabled) { text-decoration: underline; }
+    .remove { color: #8e4646; }
+    .records { background: white; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+    .record { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+    .record + .record { border-top: 1px solid #edf0ed; }
+    .member { padding-left: 40px; background: #fafbf9; }
+    .record-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .badge { display: inline-block; padding: 2px 7px; margin-left: 6px; font-size: 11px; color: var(--green); background: var(--soft-green); border-radius: 5px; vertical-align: middle; }
+    .result { margin-bottom: 12px; padding: 10px 14px; border: 1px solid #cadfd1; border-radius: 7px; background: var(--soft-green); color: #174f3b; }
+    .thumb { flex: none; width: 43px; height: 43px; display: grid; place-items: center; overflow: hidden; border-radius: 8px; background: #eeeee9; }
+    .thumb img, .thumb svg { width: 100%; height: 100%; object-fit: cover; }
+    .thumb.empty { color: var(--muted); font-size: 10px; text-align: center; }
+    dialog { padding: 0; border: 1px solid #cddacf; border-radius: 14px; width: min(1000px, calc(100% - 32px)); max-height: calc(100dvh - 32px); color: inherit; box-shadow: 0 24px 72px #14251d36; }
+    dialog::backdrop { background: #172e2390; }
+    .copy-form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
+    .dialog-head, .dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 20px; }
+    .dialog-head { border-bottom: 1px solid var(--line); }
+    .dialog-foot { border-top: 1px solid var(--line); background: #fff; }
+    .dialog-body { padding: 16px 20px; min-height: 0; overflow-y: auto; scroll-padding-block: 10px; }
+    .dialog-body > * + * { margin-top: 12px; }
+    .close { font-size: 20px; padding: 0 8px; }
+    .context { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px; border: 1px solid var(--line); border-radius: 9px; padding: 12px; background: #f7faf7; }
+    .context-block { display: flex; align-items: center; gap: 10px; }
+    .context-label { color: var(--green); font-size: 11px; font-weight: 700; }
+    .context strong { display: block; overflow-wrap: anywhere; }
+    .arrow { color: var(--green); padding: 0 8px; }
+    .section-head, .actions, .row-head, .picture-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
+    .section-head, .row-head { justify-content: space-between; }
+    .preferences { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 10px; border-left: 3px solid #a5cbb1; background: var(--soft-green); }
+    .checkbox { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    input[type='checkbox'] { margin: 0; width: 16px; height: 16px; accent-color: var(--green); flex: none; }
+    #drafts { display: grid; gap: 10px; }
+    .draft { border: 1px solid var(--line); border-radius: 9px; min-width: 0; }
+    .draft:focus-within { border-color: #75a98a; }
+    .draft.invalid { border-color: #dba4a6; }
+    .row-head { padding: 6px 12px; border-bottom: 1px solid var(--line); background: #f8faf8; border-radius: 9px 9px 0 0; }
+    .draft-fields { display: grid; grid-template-columns: minmax(132px, auto) minmax(130px, 2fr) repeat(2, minmax(86px, 1fr)); gap: 12px; align-items: start; padding: 10px 12px; }
+    .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; font-weight: 600; }
+    .required, .row-error { color: var(--error); }
+    .control { display: block; width: 100%; min-width: 0; height: 34px; border: 1px solid #cdd9d0; border-radius: 6px; background: white; padding: 4px 7px; font-size: 13px; font-weight: 400; }
+    .control:disabled { color: #59655e; background: #f4f5f3; }
+    .control[aria-invalid='true'] { border-color: var(--error); }
+    .picture { display: flex; align-items: center; gap: 6px; }
+    .picture-actions { gap: 3px; }
+    .picture .text-button { white-space: nowrap; }
+    .file-input { position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+    details { margin: 0 12px; border-top: 1px solid #edf0ed; }
+    summary { cursor: pointer; color: var(--green); font-size: 13px; font-weight: 650; padding: 7px 1px; }
+    summary .muted { margin-left: 5px; font-weight: 400; }
+    .materials { padding: 0 0 8px; }
+    .material { display: grid; grid-template-columns: minmax(0, 1fr) minmax(92px, 135px); gap: 8px; align-items: center; padding: 4px 2px; }
+    .material .control { height: 30px; }
+    .part-info { overflow-wrap: anywhere; }
+    .amount { display: grid; grid-template-columns: 1fr minmax(24px, auto); align-items: center; gap: 6px; }
+    .unit-warning { display: grid; gap: 4px; margin: 5px 0 8px; padding: 7px 9px; color: var(--warning); background: #fff4df; border-radius: 6px; font-size: 12px; }
+    .fees { display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); gap: 7px; padding-bottom: 8px; }
+    .row-error { font-size: 12px; padding: 0 12px 8px; }
+    @media (max-width: 640px) {
+      .bar-inner, main { padding-inline: 12px; }
+      .member { padding-left: 25px; }
+      .record { gap: 7px; }
+      dialog { width: calc(100% - 16px); max-height: calc(100dvh - 16px); }
+      .copy-form { max-height: calc(100dvh - 18px); }
+      .dialog-head, .dialog-foot, .dialog-body { padding: 10px; }
+      .context { grid-template-columns: 1fr; gap: 7px; }
+      .context-block + .context-block { border-top: 1px solid var(--line); padding-top: 6px; }
+      .arrow { display: none; }
+      .draft-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .dialog-foot { flex-wrap: wrap; }
+      .dialog-foot .actions { margin-left: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header class="bar"><div class="bar-inner"><span class="brand">ALLEN SHOP</span><span class="demo-tag">交互 Demo</span></div></header>
+  <main>
+    <h1>饰品与配件 · 系列列表</h1>
+    <p class="muted">选择主体或任一系列成员发起复制。这里是示例数据，保存结果仅在当前页面展示。</p>
+    <div class="tabs" aria-label="资料类型">
+      <button class="button" type="button" data-kind="jewelry" aria-pressed="true">饰品</button>
+      <button class="button" type="button" data-kind="part" aria-pressed="false">配件</button>
+    </div>
+    <p id="result" class="result" role="status" hidden></p>
+    <section id="records" class="records" aria-label="系列记录"></section>
+  </main>
+
+  <dialog id="copy-dialog" aria-labelledby="dialog-title">
+    <form class="copy-form" novalidate>
+      <header class="dialog-head">
+        <div><h2 id="dialog-title">批量复制到系列</h2><p id="dialog-note" class="muted"></p></div>
+        <button type="button" class="text-button close" data-action="close" aria-label="关闭批量复制">×</button>
+      </header>
+      <div class="dialog-body">
+        <div id="context" class="context"></div>
+        <div class="section-head">
+          <div><h3>待创建记录</h3><p class="muted">一行创建一条记录，可分别更改类目、图片和用料。</p></div>
+          <button type="button" class="button" data-action="add">＋ 添加一行</button>
+        </div>
+        <div class="preferences"><label class="checkbox"><input id="inherit-fees" type="checkbox" aria-describedby="fee-hint">沿用来源的价格和费用</label><span id="fee-hint" class="muted">展开每行的「价格和费用」可修改或清空。</span></div>
+        <div id="drafts"></div>
+      </div>
+      <footer class="dialog-foot">
+        <div id="footer-status" role="status" tabindex="-1"></div>
+        <div class="actions"><button type="button" class="button" data-action="close">取消</button><button id="save" type="submit" class="button primary"></button></div>
+      </footer>
+    </form>
+  </dialog>
+
+  <script>
+    const types = {
+      jewelry: {
+        label: '饰品', categories: ['耳饰', '项链', '手链', '戒指', '胸针', '发饰', '组合套装', '其他'],
+        units: ['个', '对', '条', '枚', '件', '套', '卡'],
+        fees: { retail: '零售价', wholesale: '批发价', craft: '手工费' },
+      },
+      part: {
+        label: '配件', categories: ['吊坠', '链条', '扣具', '连接件', '耳饰配件', '珠子', '底托', '线材'],
+        units: ['个', '条', '米', 'g', 'kg'],
+        fees: { wholesale: '批发价', purchase: '采购费用', plating: '电镀费用', bead: '穿珠费用', assembly: '组装费' },
+      },
+    }
+    const pearl = { id: 'PJ-00185', name: '奶白珍珠 6mm', unit: '个', qty: '18' }
+    const blackPearl = { id: 'PJ-00268', name: '曜石黑珍珠 6mm', unit: '个', qty: '20' }
+    const clasp = { id: 'PJ-00042', name: '镀金龙虾扣', unit: '个', qty: '1' }
+    const chain = { id: 'PJ-LT-00037', name: '金色延长链', unit: '条', qty: '1' }
+    const records = [
+      { id: 'SP-00104', kind: 'jewelry', name: '月汐珍珠项链 · 奶白', series: '月汐珍珠系列', category: '项链', unit: '条', image: 'light', fees: { retail: '129', wholesale: '76', craft: '12' }, bom: [pearl, clasp, chain] },
+      { id: 'SP-00104-A', parent: 'SP-00104', kind: 'jewelry', name: '月汐珍珠项链 · 曜石黑', category: '项链', unit: '条', image: 'dark', fees: { retail: '149', wholesale: '88', craft: '15' }, bom: [blackPearl, clasp, chain] },
+      { id: 'SP-00120', kind: 'jewelry', name: '云朵胸针', category: '胸针', unit: '枚', image: 'light', fees: { retail: '49' }, bom: [] },
+      { id: 'PJ-00810', kind: 'part', name: '月汐流苏坠 · 金色', series: '月汐流苏坠系列', category: '吊坠', unit: '个', image: 'gold', fees: { wholesale: '18', assembly: '2.5' }, bom: [{ ...pearl, qty: '3' }, { ...chain, qty: '2' }] },
+      { id: 'PJ-00811', parent: 'PJ-00810', kind: 'part', name: '月汐流苏坠 · 黑金', category: '吊坠', unit: '个', image: 'dark', fees: { wholesale: '22', assembly: '3' }, bom: [{ ...blackPearl, qty: '3' }, { ...chain, qty: '2' }] },
+      { id: 'PJ-00185', kind: 'part', name: '奶白珍珠 6mm', category: '珠子', unit: '个', image: 'light', fees: { purchase: '1.2' }, bom: [] },
+    ]
+    const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+    const art = {
+      light: ['#efe3cd', '#aa7b40', '#fff7dd'],
+      dark: ['#e1e9e5', '#a57d45', '#43544e'],
+      gold: ['#f1e5d2', '#a07638', '#d4a24f'],
+    }
+    function thumbnail(image) {
+      if (!image) return '<span class="thumb empty">无图片</span>'
+      if (image.startsWith('blob:')) return `<span class="thumb"><img src="${escape(image)}" alt="产品图片"></span>`
+      const [background, metal, bead] = art[image]
+      return `<span class="thumb" aria-hidden="true"><svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+        <rect width="48" height="48" fill="${background}"/><path d="M8 10c0 22 7 25 16 25s16-3 16-25" stroke="${metal}" stroke-width="1.5" fill="none"/>
+        <g fill="${bead}" stroke="${metal}" stroke-width="1"><circle cx="11" cy="23" r="3.5"/><circle cx="16" cy="31" r="4"/><circle cx="24" cy="35" r="5"/><circle cx="32" cy="31" r="4"/><circle cx="37" cy="23" r="3.5"/></g>
+      </svg></span>`
+    }
+    const list = document.querySelector('#records')
+    const dialog = document.querySelector('#copy-dialog')
+    const form = dialog.querySelector('form')
+    const drafts = document.querySelector('#drafts')
+    const feesToggle = document.querySelector('#inherit-fees')
+    const footerStatus = document.querySelector('#footer-status')
+    const result = document.querySelector('#result')
+    let currentKind = 'jewelry'
+    let source, root, rows
+    let rowSequence = 0
+    let itemSequence = 0
+    let checked = false
+
+    function recordMarkup(record) {
+      const badge = record.created ? '新建' : record.parent ? '系列成员' : record.series ? '系列主体' : '未归组'
+      const bom = record.bom.length ? `用料 ${record.bom.length} 项` : '无用料'
+      return `<div class="record ${record.parent ? 'member' : ''}">
+        ${thumbnail(record.image)}
+        <div class="record-info"><strong>${escape(record.name)}</strong><span class="badge">${badge}</span>
+        <p class="muted">${escape(record.id)} · ${escape(record.category)} · ${escape(record.unit || '未设单位')} · ${bom}${record.created ? ' · 库存 0' : ''}</p></div>
+        <button type="button" class="button" data-source="${escape(record.id)}" aria-label="批量复制 ${escape(record.name)}">批量复制</button>
+      </div>`
+    }
+    function renderList() {
+      const entries = records.filter(record => record.kind === currentKind)
+      list.innerHTML = entries.filter(record => !record.parent).map(record => {
+        const members = entries.filter(member => member.parent === record.id)
+        return recordMarkup(record) + members.map(recordMarkup).join('')
+      }).join('')
+    }
+    function newRow(template) {
+      const id = ++rowSequence
+      const data = template || {
+        name: `${source.name} · ${id === 1 ? '副本' : `副本 ${id}`}`,
+        category: source.category, unit: source.unit, image: source.image, feeEdits: {},
+        bom: source.bom.map(item => ({ ...item, selected: true })),
+      }
+      return { ...structuredClone(data), id, unitConfirmed: false, bomOpen: id === 1 && data.bom.length > 0, feesOpen: false }
+    }
+    function seriesName() { return root.series || `${root.name}系列` }
+    function openDialog(record, exampleBatch = false) {
+      source = record
+      root = records.find(item => item.id === source.parent) || source
+      checked = false
+      rowSequence = 0
+      rows = [newRow()]
+      if (exampleBatch) rows.push(newRow())
+      feesToggle.checked = true
+      document.querySelector('#dialog-note').textContent = `批量创建${types[source.kind].label} · 每条记录独立编号，库存从 0 开始`
+      document.querySelector('#context').innerHTML = `
+        <div class="context-block">${thumbnail(source.image)}<div><span class="context-label">复制来源</span><strong>${escape(source.name)}</strong>
+          <p class="muted">${escape(source.id)} · ${escape(source.category)} · ${escape(source.unit || '未设单位')} · ${source.bom.length ? `用料 ${source.bom.length} 项` : '无用料'}</p></div></div>
+        <span class="arrow" aria-hidden="true">→</span>
+        <div class="context-block">${thumbnail(root.image)}<div><span class="context-label">归入系列${root.series ? '' : '（保存后创建）'}</span><strong>${escape(seriesName())}</strong>
+          <p class="muted">主体：${escape(root.name)} · ${escape(root.id)}</p></div></div>`
+      renderDrafts()
+      dialog.showModal()
+      dialog.querySelector('.dialog-body').scrollTop = 0
+    }
+    function options(values, value, placeholder) {
+      return `<option value="">${placeholder}</option>` + values.map(option =>
+        `<option${option === value ? ' selected' : ''}>${escape(option)}</option>`).join('')
+    }
+    function feeValue(row, field) {
+      return row.feeEdits[field] ?? (feesToggle.checked ? source.fees[field] ?? '' : '')
+    }
+    function needsUnitCheck(row) {
+      return row.bom.some(item => item.selected) && (!source.unit || !row.unit || source.unit !== row.unit)
+    }
+    function unitWarning(row, position) {
+      return `<p>来源单位：<strong>${escape(source.unit || '未设置')}</strong> → 新品单位：<strong>${escape(row.unit || '未设置')}</strong>。用量不会自动换算。</p>
+        <label class="checkbox"><input type="checkbox" data-field="unitConfirmed" ${row.unitConfirmed ? 'checked' : ''} aria-label="第 ${position} 行已核对用量">已按新品计量基准核对用量</label>`
+    }
+    function draftMarkup(row, index) {
+      const position = index + 1
+      const kind = types[source.kind]
+      const materials = row.bom.map((item, itemIndex) => `
+        <div class="material">
+          <label class="checkbox part-info"><input type="checkbox" data-check="${itemIndex}" ${item.selected ? 'checked' : ''} aria-label="第 ${position} 行选用 ${escape(item.name)}">
+            <span>${escape(item.name)} <small class="muted">${escape(item.id)}</small></span></label>
+          <label class="amount"><input class="control" type="text" inputmode="decimal" data-qty="${itemIndex}" value="${escape(item.qty)}" ${item.selected ? '' : 'disabled'} aria-label="第 ${position} 行 ${escape(item.name)} 用量"><span class="muted">${escape(item.unit)}</span></label>
+        </div>`).join('')
+      return `<article class="draft" data-row="${row.id}" aria-labelledby="row-${row.id}">
+        <div class="row-head"><strong id="row-${row.id}">第 ${position} 行</strong><div class="actions">
+          <button class="text-button" type="button" data-action="duplicate" aria-label="复制第 ${position} 行">复制本行</button>
+          <button class="text-button remove" type="button" data-action="remove" ${rows.length === 1 ? 'disabled' : ''} aria-label="删除第 ${position} 行">删除</button>
+        </div></div>
+        <div class="draft-fields">
+          <div class="picture">${thumbnail(row.image)}<div class="picture-actions">
+            <input class="file-input" type="file" accept="image/*" data-field="image" tabindex="-1" aria-label="第 ${position} 行图片">
+            <button type="button" class="text-button" data-action="picture" aria-label="第 ${position} 行上传图片">${row.image ? '换图' : '上传图片'}</button>
+            <button type="button" class="text-button" data-action="clear-image" ${row.image ? '' : 'hidden'} aria-label="第 ${position} 行清空图片">清空</button>
+          </div></div>
+          <label class="field"><span>名称 <span class="required">*</span></span><input class="control" data-field="name" value="${escape(row.name)}" required aria-label="第 ${position} 行名称"></label>
+          <label class="field"><span>类目 <span class="required">*</span></span><select class="control" data-field="category" required aria-label="第 ${position} 行类目">${options(kind.categories, row.category, '请选择')}</select></label>
+          <label class="field"><span>单位 <span class="muted">选填</span></span><select class="control" data-field="unit" aria-label="第 ${position} 行单位">${options(kind.units, row.unit, '未设置')}</select></label>
+        </div>
+        ${row.bom.length ? `<details data-panel="bomOpen" ${row.bomOpen ? 'open' : ''}>
+          <summary>用料 <span class="muted" data-bom-count></span></summary>
+          <div class="materials"><p class="muted" data-unit></p><div class="unit-warning" ${needsUnitCheck(row) ? '' : 'hidden'}>${unitWarning(row, position)}</div>${materials}</div>
+        </details>` : '<details><summary>用料 <span class="muted">来源无用料</span></summary><p class="muted materials">此行不会加入用料。</p></details>'}
+        <details data-panel="feesOpen" ${row.feesOpen ? 'open' : ''}><summary>价格和费用 <span class="muted" data-fee-count></span></summary><div class="fees">
+          ${Object.entries(kind.fees).map(([key, label]) => `<label class="field">${label}（元）<input class="control" type="text" inputmode="decimal" data-fee="${key}" value="${escape(feeValue(row, key))}" placeholder="未设置" aria-label="第 ${position} 行${label}"></label>`).join('')}
+        </div></details>
+        <p class="row-error" data-row-error hidden></p>
+      </article>`
+    }
+    function renderDrafts() {
+      drafts.innerHTML = rows.map(draftMarkup).join('')
+      rows.forEach(refreshRow)
+      refreshFooter()
+    }
+    function validateRow(row) {
+      const errors = []
+      if (!row.name.trim()) errors.push(['[data-field="name"]', '请填写名称'])
+      if (!row.category) errors.push(['[data-field="category"]', '请选择类目'])
+      row.bom.forEach((item, index) => {
+        if (item.selected && (!/^\d+(\.\d{1,4})?$|^\.\d{1,4}$/.test(item.qty.trim()) || !(Number(item.qty) > 0 && Number(item.qty) < 1000000))) {
+          errors.push([`[data-qty="${index}"]`, `${item.name}用量须大于 0、小于 1000000，且最多 4 位小数`])
+        }
+      })
+      if (needsUnitCheck(row) && !row.unitConfirmed) errors.push(['[data-field="unitConfirmed"]', '请核对单位及用量'])
+      for (const key of Object.keys(types[source.kind].fees)) {
+        const value = feeValue(row, key).trim()
+        if (value && (!/^\d+(\.\d+)?$|^\.\d+$/.test(value) || !Number.isFinite(Number(value)))) {
+          errors.push([`[data-fee="${key}"]`, `${types[source.kind].fees[key]}须为非负数字`])
+        }
+      }
+      return errors
+    }
+    function refreshRow(row, index) {
+      const element = drafts.querySelector(`[data-row="${row.id}"]`)
+      if (row.bom.length) {
+        element.querySelector('[data-bom-count]').textContent = `已选 ${row.bom.filter(item => item.selected).length}/${row.bom.length} 项`
+        element.querySelector('[data-unit]').textContent = row.unit ? `每 1 ${row.unit}新品的用量` : '用量按新品计量基准填写（尚未设置单位）'
+        element.querySelector('.unit-warning').hidden = !needsUnitCheck(row)
+        row.bom.forEach((item, itemIndex) => { element.querySelector(`[data-qty="${itemIndex}"]`).disabled = !item.selected })
+      }
+      const filled = Object.keys(types[source.kind].fees).filter(key => feeValue(row, key).trim()).length
+      element.querySelector('[data-fee-count]').textContent = filled ? `已填 ${filled} 项` : '未填写'
+      const errors = checked ? validateRow(row) : []
+      const error = element.querySelector('[data-row-error]')
+      error.hidden = errors.length === 0
+      error.textContent = errors.length ? `第 ${index + 1} 行：${errors.map(([, text]) => text).join('；')}` : ''
+      element.classList.toggle('invalid', errors.length > 0)
+      element.querySelectorAll('[aria-invalid]').forEach(control => control.removeAttribute('aria-invalid'))
+      errors.forEach(([selector]) => element.querySelector(selector)?.setAttribute('aria-invalid', 'true'))
+    }
+    function refreshFooter() {
+      const errors = checked ? rows.filter(row => validateRow(row).length).length : 0
+      footerStatus.innerHTML = errors
+        ? `<strong class="required">${errors} 行需修正</strong><p class="muted">本批尚未创建任何记录</p>`
+        : `<strong>待创建 ${rows.length} 条</strong><p class="muted">统一归入「${escape(seriesName())}」</p>`
+      document.querySelector('#save').textContent = `创建 ${rows.length} 条${types[source.kind].label}`
+    }
+    function insertRow(index, template) {
+      const row = newRow(template)
+      if (template) row.name += ' · 副本'
+      rows.splice(index, 0, row)
+      renderDrafts()
+      const element = drafts.querySelector(`[data-row="${row.id}"]`)
+      const name = element.querySelector('[data-field="name"]')
+      name.focus({ preventScroll: true })
+      name.select()
+      element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    document.querySelector('.tabs').addEventListener('click', event => {
+      const button = event.target.closest('[data-kind]')
+      if (!button) return
+      currentKind = button.dataset.kind
+      document.querySelectorAll('[data-kind]').forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)))
+      result.hidden = true
+      renderList()
+    })
+    list.addEventListener('click', event => {
+      const button = event.target.closest('[data-source]')
+      if (button) openDialog(records.find(record => record.id === button.dataset.source))
+    })
+    drafts.addEventListener('toggle', event => {
+      const panel = event.target.dataset.panel
+      const row = rows.find(item => item.id === Number(event.target.closest('[data-row]')?.dataset.row))
+      if (panel && row) row[panel] = event.target.open
+    }, true)
+    dialog.addEventListener('click', event => {
+      const button = event.target.closest('[data-action]')
+      if (!button) return
+      const { action } = button.dataset
+      if (action === 'close') dialog.close()
+      if (action === 'add') insertRow(rows.length)
+      const element = button.closest('[data-row]')
+      if (!element) return
+      const index = rows.findIndex(row => row.id === Number(element.dataset.row))
+      if (action === 'duplicate') insertRow(index + 1, rows[index])
+      if (action === 'remove') {
+        rows.splice(index, 1)
+        renderDrafts()
+        drafts.querySelector(`[data-row="${rows[Math.min(index, rows.length - 1)].id}"] [data-field="name"]`).focus()
+      }
+      if (action === 'picture') element.querySelector('input[type="file"]').click()
+      if (action === 'clear-image') {
+        rows[index].image = ''
+        element.querySelector('.thumb').outerHTML = thumbnail('')
+        const upload = element.querySelector('[data-action="picture"]')
+        upload.textContent = '上传图片'
+        upload.focus()
+        button.hidden = true
+      }
+    })
+    drafts.addEventListener('input', event => {
+      const element = event.target.closest('[data-row]')
+      const index = rows.findIndex(row => row.id === Number(element.dataset.row))
+      const row = rows[index]
+      const { field, qty, check, fee } = event.target.dataset
+      if (field === 'image') {
+        const file = event.target.files[0]
+        if (!file?.type.startsWith('image/')) return
+        // Blob URLs stay usable when the draft is duplicated or saved into the example list.
+        row.image = URL.createObjectURL(file)
+        element.querySelector('.thumb').outerHTML = thumbnail(row.image)
+        element.querySelector('[data-action="picture"]').textContent = '换图'
+        element.querySelector('[data-action="clear-image"]').hidden = false
+        event.target.value = ''
+      }
+      if (field === 'unit') {
+        row.unit = event.target.value
+        row.unitConfirmed = false
+        if (row.bom.length) {
+          const warning = element.querySelector('.unit-warning')
+          warning.innerHTML = unitWarning(row, index + 1)
+          if (needsUnitCheck(row)) element.querySelector('[data-panel="bomOpen"]').open = true
+        }
+      }
+      if (field === 'name' || field === 'category') row[field] = event.target.value
+      if (field === 'unitConfirmed') row.unitConfirmed = event.target.checked
+      if (qty !== undefined) row.bom[qty].qty = event.target.value
+      if (check !== undefined) row.bom[check].selected = event.target.checked
+      if (fee) row.feeEdits[fee] = event.target.value
+      refreshRow(row, index)
+      refreshFooter()
+    })
+    feesToggle.addEventListener('change', () => {
+      rows.forEach((row, index) => {
+        drafts.querySelectorAll(`[data-row="${row.id}"] [data-fee]`).forEach(input => { input.value = feeValue(row, input.dataset.fee) })
+        refreshRow(row, index)
+      })
+      refreshFooter()
+    })
+    form.addEventListener('submit', event => {
+      event.preventDefault()
+      checked = true
+      const errors = rows.map(validateRow)
+      const firstInvalid = errors.findIndex(rowErrors => rowErrors.length)
+      if (firstInvalid !== -1) {
+        rows.forEach(refreshRow)
+        refreshFooter()
+        const [selector] = errors[firstInvalid][0]
+        const input = drafts.querySelector(`[data-row="${rows[firstInvalid].id}"] ${selector}`)
+        if (input.closest('details')) input.closest('details').open = true
+        input.focus()
+        return
+      }
+      root.series = seriesName()
+      const created = rows.map(row => ({
+        id: `${root.id}-D${++itemSequence}`, parent: root.id, kind: source.kind, created: true,
+        name: row.name.trim(), category: row.category, unit: row.unit, image: row.image,
+        fees: Object.fromEntries(Object.keys(types[source.kind].fees).map(key => [key, feeValue(row, key).trim()])),
+        bom: row.bom.filter(item => item.selected).map(({ selected, ...item }) => ({ ...item, qty: item.qty.trim() })),
+      }))
+      records.push(...created)
+      dialog.close()
+      renderList()
+      result.textContent = `已创建 ${created.length} 条${types[source.kind].label}，归入「${root.series}」：${created.map(record => record.id).join('、')}。`
+      result.hidden = false
+      result.scrollIntoView({ block: 'nearest' })
+      list.querySelector(`[data-source="${created[0].id}"]`).focus({ preventScroll: true })
+    })
+
+    renderList()
+    openDialog(records[1], true)
+  </script>
+</body>
+</html>

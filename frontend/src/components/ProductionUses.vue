@@ -71,7 +71,7 @@ async function load() {
   } catch (e) { if (id === requestId) error.value = e.response?.data?.detail || '用途加载失败，请重试' }
   finally { if (id === requestId) loading.value = false }
 }
-const openOrder = id => router.push(`/orders/${encodeURIComponent(id)}/production`)
+const openOrder = id => router.push({ path: `/orders/${encodeURIComponent(id)}/production`, hash: `#${props.type}-production` })
 watch(() => [props.type, props.orderId], () => {
   sources.value = []; loaded.value = false; expanded.value = false
   load()

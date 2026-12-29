@@ -2,6 +2,7 @@ import api from './index'
 
 export const listOrders = (params) => api.get('/orders/', { params })
 export const getOrder = (id) => api.get(`/orders/${id}`)
+export const getOrderHandcraftProgress = (id) => api.get(`/orders/${id}/handcraft-progress`, { _silentError: true })
 export const createOrder = (data) => api.post('/orders/', data)
 export const getOrderItems = (id) => api.get(`/orders/${id}/items`)
 export const addOrderItem = (id, data) => api.post(`/orders/${id}/items`, data)

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>订单 OR-1042 · 生产安排 Demo · ALLENOP</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到订单内容</a>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">A</span> ALLENOP</div>
+      <span class="demo-label">交互预览 · 模拟数据</span>
+    </div>
+  </header>
+
+  <main id="main" class="shell" tabindex="-1">
+    <header class="order-head">
+      <p class="breadcrumb">生产 <span aria-hidden="true">/</span> 订单管理 <span aria-hidden="true">/</span> OR-1042</p>
+      <div class="order-title"><h1>订单 OR-1042</h1><span class="badge active-badge">生产中</span></div>
+      <p class="order-meta">青禾饰品 <span aria-hidden="true">·</span> 创建于 07-06 <span aria-hidden="true">·</span> 交付日期 07-24</p>
+    </header>
+
+    <nav class="workspace-tabs" aria-label="本订单工作区">
+      <a href="#fulfillment" data-panel="fulfillment">商品详情</a>
+      <a href="#production" data-panel="production" aria-current="page">生产安排</a>
+      <a href="#information" data-panel="information">订单信息</a>
+    </nav>
+
+    <section class="companion-panel" id="panel-fulfillment" aria-labelledby="fulfillment-title" hidden>
+      <header class="tracking-head">
+        <div><h2 id="fulfillment-title">商品明细</h2><p>订单中订购的商品。</p></div>
+        <a class="button secondary" href="#production">查看生产安排 →</a>
+      </header>
+      <table class="companion-table">
+        <thead><tr><th scope="col">商品</th><th scope="col">商品编号</th><th scope="col">订购数量</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">珍珠吊坠项链</th><td>SP-0012</td><td>150 条</td></tr>
+          <tr><th scope="row">小圆环耳饰</th><td>SP-0018</td><td>36 对</td></tr>
+          <tr><th scope="row">贝珠细链手链</th><td>SP-0024</td><td>30 条</td></tr>
+          <tr><th scope="row">测试 C</th><td>SP-0009</td><td>30 个</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="panel-production" aria-labelledby="production-title">
+      <header class="production-head">
+        <h2 id="production-title">生产追踪</h2>
+        <div class="order-actions">
+          <button class="button secondary" type="button" data-action="records">辅助记录</button>
+          <button class="button primary" type="button" data-action="arrange"><span aria-hidden="true">＋</span> 安排生产</button>
+        </div>
+      </header>
+
+      <section id="reviews" aria-label="需核对"></section>
+
+      <section class="tracking" aria-labelledby="tracking-title">
+        <header class="tracking-head">
+          <div>
+            <h3 id="tracking-title">本单加工进度</h3>
+            <p>按加工单查看，本单份额与整条回货分开显示。</p>
+          </div>
+          <label class="filter-label">加工类型
+            <select id="type-filter">
+              <option value="all">全部类型</option>
+              <option value="handcraft">手工</option>
+              <option value="plating">电镀</option>
+            </select>
+          </label>
+        </header>
+        <div id="stage-filters" class="stage-filters" role="group" aria-label="加工状态"></div>
+        <div id="tracking-list" class="tracking-list"></div>
+      </section>
+      <footer class="page-note">本页展示生产计划与回货情况，客户出货在商品详情中独立核对。</footer>
+    </section>
+
+    <section class="companion-panel" id="panel-information" aria-labelledby="information-title" hidden>
+      <header class="tracking-head">
+        <div><h2 id="information-title">订单信息</h2><p>订单资料与交付要求。</p></div>
+      </header>
+      <dl class="companion-info">
+        <div><dt>订单号</dt><dd>OR-1042</dd></div>
+        <div><dt>客户</dt><dd>青禾饰品</dd></div>
+        <div><dt>状态</dt><dd>生产中</dd></div>
+        <div><dt>交付日期</dt><dd>07-24</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <dialog id="drawer" aria-labelledby="drawer-title"></dialog>
+  <p id="status" class="visually-hidden" role="status"></p>
+  <div id="toast" class="toast" hidden></div>
+  <noscript>此交互 Demo 需要启用 JavaScript。</noscript>
+</body>
+</html>

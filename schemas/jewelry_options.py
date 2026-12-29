@@ -6,7 +6,7 @@ New interfaces only offer JewelryType; they label legacy values as pending.
 """
 from typing import Literal, get_args
 
-JewelryType = Literal["耳饰", "项链", "手链", "戒指", "胸针", "发饰", "组合套装", "其他"]
+JewelryType = Literal["耳饰", "项链", "手链", "脚链", "戒指", "胸针", "发饰", "组合套装", "其他"]
 LegacyJewelryCategory = Literal["套装", "单件", "单对"]
 JewelryCategory = JewelryType | LegacyJewelryCategory
 JewelryUnit = Literal["个", "对", "条", "枚", "件", "套", "卡"]

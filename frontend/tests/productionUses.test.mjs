@@ -96,7 +96,7 @@ test('order return and allocation links still open the production arrangement pa
   const { ctx, state } = setup(undefined, { from_order: 'OR-1' })
   assert.equal(ctx.sourceOrder.value, 'OR-1')
   ctx.openOrder('OR/1')
-  assert.deepEqual(state.navigation, ['/orders/OR%2F1/production'])
+  assert.deepEqual(state.navigation, [{ path: '/orders/OR%2F1/production', hash: '#plating-production' }])
   assert.match(source, /row\.order_id === sourceOrder/)
   assert.match(source, /row\.customer_code \|\| '未填客户货号'/)
   assert.match(source, /未自动减少计划或分摊实收/)

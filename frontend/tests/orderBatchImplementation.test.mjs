@@ -88,15 +88,13 @@ test('new real batch dialog and section templates compile, freeze uncertain requ
   }
 })
 
-test('collapse controls use consistent SVG icons, grouped existing buttons and reduced-motion support', () => {
+test('order sections keep accessible collapse controls inside their operation panels', () => {
   const section = readFileSync(new URL('../src/components/fulfillment/OrderSection.vue', import.meta.url), 'utf8')
   const page = readFileSync(new URL('../src/views/orders/OrderProduction.vue', import.meta.url), 'utf8')
   assert.match(section, /class="ow-section-chevron" aria-hidden="true"><svg/)
   assert.doesNotMatch(section, /collapsed \? '›' : '⌄'/)
   assert.match(section, /aria-expanded="true".*ow-section-chevron svg/)
   assert.match(section, /prefers-reduced-motion:reduce/)
-  assert.match(page, /role="group" aria-label="模块展开与收起"/)
-  assert.equal((page.match(/<n-button quaternary size="small" class="section-control-button"/g) || []).length, 2)
-  assert.match(page, /@click="expandSections\(false\)"/)
-  assert.match(page, /@click="expandSections\(true\)"/)
+  assert.match(page, /provide\('order-production-sections', \{ collapsed: collapsedSections, setCollapsed: setSectionCollapsed \}\)/)
+  assert.match(page, /<OrderProductionTracking[^>]*v-model:type="trackingType"/)
 })

@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { associatedSources, handcraftLinkSources, sourceQuantities } from '../src/utils/productionAllocation.js'
+import { associatedSources, handcraftLinkSources, productionTrackingGroups, sourceQuantities } from '../src/utils/productionAllocation.js'
 import { sortingPlaceholders, editableSortingIndex } from '../src/utils/handcraftBreakdown.js'
 import { readFileSync } from 'node:fs'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 
 const pageSource = readFileSync(new URL('../src/views/orders/OrderProduction.vue', import.meta.url), 'utf8')
+const trackingSource = readFileSync(new URL('../src/components/fulfillment/OrderProductionTracking.vue', import.meta.url), 'utf8')
 const { descriptor } = parse(pageSource)
 const script = compileScript(descriptor, { id: 'production-association' })
 const moduleUrl = code => `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`
@@ -44,7 +45,7 @@ test('review opens complete history without allocation writes and clears stale o
   const { ctx, calls, state } = setup()
   let opened = 0
   ctx.legacyReviewLine.value = { ...lines[0], legacy_batches: [{ batch_id: 15, quantity: 20 }] }
-  ctx.orderMaterials.value = { openHistory() { opened++ } }
+  ctx.productionHistory.value = { openHistory() { opened++ } }
   await ctx.showLegacyHistory()
   assert.equal(opened, 1)
   assert.equal(ctx.legacyReviewLine.value, null)
@@ -56,18 +57,27 @@ test('review opens complete history without allocation writes and clears stale o
   assert.match(pageSource, /旧批次仅作参考/)
 })
 
-test('the shortfall banner only counts settled production gaps involving this order', () => {
+test('review keeps whole-output, shared shortfalls and legacy ownership distinct, ignoring candidates', () => {
   const sources = [
-    source({ source_item_id: 1, status: 'completed', allocations: [{ order_id: 'OR-A', quantity: 30 }], receipt_check: { customer_shortfall: 5 } }),
-    source({ source_item_id: 2, status: 'completed', allocations: [{ order_id: 'OR-B', quantity: 20 }], receipt_check: { customer_shortfall: 3 } }),
-    source({ source_item_id: 3, status: 'completed', allocations: [{ order_id: 'OR-A', quantity: 10 }], receipt_check: { production_shortfall: 4, customer_shortfall: 0 } }),
+    source({ source_item_id: 1, status: 'completed', allocations: [{ order_id: 'OR-A', quantity: 30 }, { order_id: 'OR-B', quantity: 9 }], receipt_check: { production_shortfall: 6, customer_shortfall: 5, customer_order_count: 2 } }),
+    source({ source_item_id: 2, source_type: 'plating', status: 'completed', allocations: [{ order_id: 'OR-B', quantity: 20 }], receipt_check: { customer_shortfall: 3 } }),
     source({ source_item_id: 4, allocations: [{ order_id: 'OR-A', quantity: 30 }], receipt_check: { pending_receipt: 4, customer_shortfall: null } }),
+    source({ source_item_id: 5, source_type: 'plating', status: 'pending', archived: true, linked_order_ids: ['OR-A'] }),
   ]
-  const { ctx, calls } = setup(sources)
-  assert.equal(ctx.customerShortfallCount.value, 1)
-  assert.deepEqual(calls, [])
-  assert.match(pageSource, /这不是待出货数量/)
-  assert.match(pageSource, /@click="openSource\(source\)"/)
+  const groups = productionTrackingGroups(sources, 'OR-A')
+  const outputs = groups.flatMap(group => group.outputs)
+  const byId = id => outputs.find(output => output.source.source_item_id === id)
+  assert.deepEqual(outputs.map(output => output.source.source_item_id), [1, 4, 5])
+  assert.equal(groups.length, 2, 'same order number remains separate across source types')
+  assert.match(byId(1).warnings[0], /整条少收 6/)
+  assert.match(byId(1).warnings[1], /全部客户安排合计差 5/)
+  assert.doesNotMatch(byId(1).warnings.join(' '), /本单.*少/)
+  assert.deepEqual(byId(4).warnings, [])
+  assert.equal(byId(5).source.status, 'pending')
+  assert.equal(byId(5).planned, null)
+  assert.match(byId(5).warnings[0], /归属待核对/)
+  assert.match(trackingSource, /不是待出货数量/)
+  assert.match(trackingSource, /\$emit\('source', source\)/)
 })
 
 test('production deep links wait for loaded content, then scroll and focus the requested section', async () => {
@@ -88,11 +98,17 @@ test('production deep links wait for loaded content, then scroll and focus the r
     const watcher = state.watches.find(([sources]) => Array.isArray(sources))
     assert.equal(watcher[1], ctx.scrollToProductionSection)
     assert.equal(watcher[2].flush, 'post')
-    assert.match(pageSource, /:id="`\$\{type\}-production`" tabindex="-1"/)
+    assert.equal(ctx.trackingType.value, 'handcraft')
+    assert.equal(ctx.trackingId.value, 'handcraft-production')
+    assert.match(trackingSource, /:id="id" tabindex="-1"/)
     actions.length = 0
     state.route.hash = '#plating-production'
     await ctx.scrollToProductionSection()
     assert.equal(actions[0][1], 'plating-production')
+    assert.equal(ctx.trackingType.value, 'plating')
+    ctx.trackingType.value = 'all'
+    await ctx.scrollToProductionSection()
+    assert.equal(ctx.trackingType.value, 'all', 'refreshing data does not override a manual filter change')
   } finally { globalThis.document = previous }
 })
 
@@ -361,7 +377,8 @@ test('BOM-only handcraft candidates link exact parent demands and appear in the 
   const { ctx, calls } = setup([source({ product_type: 'part', product_id: 'A' })])
   ctx.data.value.materials = [{ id: 'material:10:A', order_item_id: 10, material_part_id: 'A', demand_revision: 'd'.repeat(64),
     product_type: 'part', product_id: 'A', quantity: 60, allocated: 0 }]
-  assert.equal(ctx.visibleSources('handcraft').length, 0)
+  const tracked = () => productionTrackingGroups(ctx.data.value.sources, ctx.data.value.order_id)
+  assert.equal(tracked().length, 0)
   assert.equal(ctx.linkSources.value.length, 1)
   ctx.openLinker(); ctx.selectLinkOutput(1)
   assert.deepEqual(ctx.linkDrafts.value[1].quantities, { 'material:10:A': 0 })
@@ -369,7 +386,7 @@ test('BOM-only handcraft candidates link exact parent demands and appear in the 
   await ctx.save()
   assert.deepEqual(calls[0][1][0].allocations, [{ order_item_id: 10, material_part_id: 'A', demand_revision: 'd'.repeat(64), quantity: 40 }])
   ctx.data.value.sources[0].allocations = [{ order_id: 'OR-A', order_item_id: 10, material_part_id: 'A', quantity: 40 }]
-  assert.equal(ctx.visibleSources('handcraft').length, 1)
+  assert.deepEqual(tracked()[0].outputs[0].purposes, ['配件备料'])
   assert.equal(ctx.data.value.lines[0].allocated, 0)
 })
 
@@ -404,22 +421,42 @@ test('group selection and filtered all-selection preserve hidden drafts and clea
   assert.deepEqual(calls, [])
 })
 
-test('independent section collapse preserves exact creation selections and history/deep links expand their targets', async () => {
+test('independent operation panels preserve exact creation selections and route old records to auxiliary history', async () => {
   const { ctx, calls } = setup()
   ctx.toggleCreationAll(true)
   assert.deepEqual(ctx.creatingIds.value, [10, 11])
-  ctx.expandSections(true)
-  assert.ok(ctx.sectionTitles.every(title => ctx.collapsedSections.value[title]))
-  ctx.setSectionCollapsed('本单生产需求', false)
-  assert.equal(ctx.collapsedSections.value['手工生产安排'], true)
+  ctx.setSectionCollapsed('本单生产需求', true)
+  ctx.setSectionCollapsed('配件备料', true)
+  ctx.openWorkspace('arrange')
+  assert.equal(ctx.collapsedSections.value['本单生产需求'], false)
   assert.deepEqual(ctx.creatingIds.value, [10, 11])
   ctx.openBatchCreation()
   assert.deepEqual(ctx.batchCreating.value.map(l => l.id), [10, 11])
-  ctx.orderMaterials.value = { openHistory() {} }
+  ctx.productionHistory.value = { openHistory() {} }
   await ctx.showLegacyHistory()
-  assert.equal(ctx.collapsedSections.value['已有批次与生产关联记录'], false)
+  assert.equal(ctx.workspacePanel.value, 'records')
   assert.equal(ctx.collapsedSections.value['配件备料'], true)
   assert.deepEqual(calls, [])
+})
+
+test('plating association uses the returned target, and a missing result does not assert a mismatch', async () => {
+  const white = source({ source_type: 'plating', source_item_id: 2, production_order_id: 'EP-W', product_type: 'part', product_id: 'white', input_part_id: 'gold' })
+  const gold = { ...white, source_item_id: 3, production_order_id: 'EP-G', product_id: 'gold', input_part_id: 'white' }
+  const { ctx, calls } = setup([white, gold])
+  ctx.data.value.materials = [{ id: 'material:10:gold', order_item_id: 10, material_part_id: 'gold', demand_revision: 'test', product_type: 'part', product_id: 'gold', quantity: 10, allocated: 0 }]
+  ctx.openPlatingPicker()
+  assert.equal(productionTrackingGroups(ctx.data.value.sources, 'OR-A').length, 0)
+  assert.match(ctx.platingBlockedReason(white), /white；本单需要 gold/)
+  ctx.selectSource(ctx.platingCandidates.value.find(row => row.source_item_id === 2))
+  assert.equal(ctx.selected.value, null)
+  ctx.platingSearch.value = 'not returned'
+  assert.deepEqual(ctx.platingCandidates.value, [])
+  assert.match(pageSource, /description="暂无符合条件的电镀产出"/)
+  ctx.platingSearch.value = 'EP-G'
+  ctx.selectSource(ctx.platingCandidates.value[0])
+  ctx.quantities.value['material:10:gold'] = 5.25
+  await ctx.save()
+  assert.deepEqual(calls[0][1].allocations, [{ order_item_id: 10, material_part_id: 'gold', demand_revision: 'test', quantity: 5.25 }])
 })
 
 test('merged material section migrates previous collapse settings without hiding an open section', () => {

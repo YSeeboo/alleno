@@ -31,6 +31,7 @@ async function component(path) {
     .replace(/import (\w+) from ['"][^'"]+\.vue['"]/g, 'const $1 = {}')
     .replace(/import \{ useIsMobile \} from ['"][^'"]+['"]/, 'const useIsMobile = () => ({ isMobile: false })')
     .replace(/from ['"]@\/utils\/date['"]/, `from ${JSON.stringify(new URL('../src/utils/date.js', import.meta.url).href)}`)
+    .replace(/from ['"]@\/utils\/handcraftOutput['"]/, `from ${JSON.stringify(new URL('../src/utils/handcraftOutput.js', import.meta.url).href)}`)
     .replace(/from ['"]@\/utils\/orderReadinessFilter['"]/, `from ${JSON.stringify(new URL('../src/utils/orderReadinessFilter.js', import.meta.url).href)}`)
     .replace(/from ['"]@\/utils\/orderMaterialGroups['"]/, `from ${JSON.stringify(new URL('../src/utils/orderMaterialGroups.js', import.meta.url).href)}`)
     .replace(/import \{ ([^}]+) \} from ['"]@\/utils\/ui['"]/, (_, names) => `const ${names.split(',').map(n => `${n.trim()} = value => value`).join(', ')}`)
@@ -40,6 +41,7 @@ const Information = await component('components/fulfillment/OrderInformation.vue
 const Costs = await component('components/fulfillment/OrderCosts.vue')
 const Editor = await component('components/fulfillment/OrderLineEditor.vue')
 const Materials = await component('components/fulfillment/OrderMaterials.vue')
+const ProductionHistory = await component('components/fulfillment/OrderProductionHistory.vue')
 const Detail = await component('views/orders/OrderDetail.vue')
 const InfoPage = await component('views/orders/OrderInfo.vue')
 
@@ -69,6 +71,60 @@ test('real product-detail readiness toggle hides only prepared rows, retains unk
   state.watches.find(w => w.source === ctx.orderId).action()
   assert.equal(ctx.readinessFilter.value, 'all')
   assert.deepEqual(calls, [])
+})
+
+test('handcraft progress only draws fully attributable bars and keeps each source pending balance', () => {
+  const { ctx } = setup(Detail, {})
+  const verified = { attribution: 'verified', planned_qty: 60, loss_qty: '0' }
+  const second = { attribution: 'verified', planned_qty: 40, loss_qty: '0' }
+  const summary = { unit: '件', allocated_qty: '100.0000', verified_allocated_qty: '100.0000',
+    verified_received_qty: '65', verified_loss_qty: '0', verified_pending_qty: '40', waiting_suppliers: ['新艺手工'],
+    sources: [verified, second] }
+  ctx.handcraftProgress.value = { lines: { 7: summary, 8: { sources: [] } } }
+  assert.deepEqual(ctx.handcraftCells.value[7], {
+    headline: '实收 65 / 100 件', note: '待回 40 件 · 新艺手工', bar: { received: '60%', loss: '0%' },
+  })
+  assert.equal(ctx.handcraftCells.value[8], undefined)
+  const write = changes => { ctx.handcraftProgress.value.lines[7] = { ...summary, ...changes } }
+  write({ verified_received_qty: '98', verified_pending_qty: '0', verified_loss_qty: '2', waiting_suppliers: [],
+    sources: [verified, { ...second, loss_qty: '2' }] })
+  assert.deepEqual(ctx.handcraftCells.value[7], {
+    headline: '已结清 · 实收 98 / 100 件', note: '确认损耗 2 件 · 待回 0 件', bar: { received: '98%', loss: '2%' },
+  })
+  const shared = { attribution: 'shared', planned_qty: 100, received_qty: '50' }
+  write({ allocated_qty: '60', verified_allocated_qty: '0', sources: [shared] })
+  assert.deepEqual(ctx.handcraftCells.value[7], {
+    headline: '整批已回 50 / 100 件', note: '本行安排 60 件 · 本单回货待确认',
+  })
+  write({ verified_allocated_qty: '60', verified_received_qty: '60', verified_pending_qty: '0', waiting_suppliers: [], sources: [verified, shared] })
+  assert.equal(ctx.handcraftCells.value[7].headline, '已核实实收 60 件 · 另有回货待确认')
+  assert.equal(ctx.handcraftCells.value[7].bar, undefined)
+})
+
+test('handcraft summary loads independently; failure and stale results stay out of order and shipment state', async () => {
+  const pending = []
+  const { ctx, state } = setup(Detail, {}, {
+    getOrderHandcraftProgress: id => new Promise((resolve, reject) => pending.push({ id, resolve, reject })),
+    getFulfillment: async id => ({ data: { id, editable: true } }),
+  })
+  assert.equal(await ctx.load(), true)
+  assert.equal(ctx.handcraftLoading.value, true)
+  state.route.params.id = 'OR-2'
+  assert.equal(await ctx.load(), true)
+  assert.deepEqual(pending.map(item => item.id), ['OR-1', 'OR-2'])
+  pending[1].reject(new Error('failed'))
+  await Promise.resolve()
+  assert.equal(ctx.handcraftError.value, '回货加载失败')
+  assert.equal(ctx.data.value.id, 'OR-2')
+  assert.equal(ctx.data.value.editable, true)
+  assert.equal(ctx.error.value, '')
+  const retry = ctx.loadHandcraftProgress()
+  pending[2].resolve({ data: { lines: { 8: { sources: [] } } } })
+  await retry
+  pending[0].resolve({ data: { lines: { 7: { sources: [] } } } })
+  await Promise.resolve()
+  assert.deepEqual(Object.keys(ctx.handcraftProgress.value.lines), ['8'])
+  assert.equal(ctx.handcraftError.value, '')
 })
 
 test('workspace tabs put order information last; old URL preserves its query/hash', async () => {
@@ -377,7 +433,10 @@ test('production mounts one unified material table, retains tools/history and de
   assert.match(page, /:materials="data.materials \|\| \[\]"/)
   assert.doesNotMatch(page, /title="配件备料需求"/)
   assert.match(source, /<OrderSection title="配件备料"/)
-  for (const title of ['裁剪统计', '配货模拟 / PDF', '已有批次与生产关联记录', '原备料估算参考']) assert.ok(source.includes(title))
+  for (const title of ['裁剪统计', '配货模拟 / PDF', '原备料估算参考']) assert.ok(source.includes(title))
+  assert.match(page, /<OrderMaterials[^>]+hide-history/)
+  assert.match(page, /<OrderProductionHistory[^>]+show-empty/)
+  assert.match(source, /<OrderProductionHistory v-if="!hideHistory"/)
   assert.match(source, /<n-collapse style="margin-top:16px"><n-collapse-item title="原备料估算参考"/)
   const { descriptor } = parse(source), script = compileScript(descriptor, { id:'merged-materials' })
   assert.deepEqual(compileTemplate({ source:descriptor.template.content, filename:'OrderMaterials.vue', id:'merged-materials', compilerOptions:{ bindingMetadata:script.bindings } }).errors, [])
@@ -393,15 +452,15 @@ test('BOM errors are not an empty valid requirement and no history/movement writ
 })
 
 test('complete legacy history expands, scrolls and focuses without writing records', async () => {
-  const { ctx, calls } = setup(Materials, { orderId: order.id, editable: false, lines: [line] })
+  const { ctx, calls } = setup(ProductionHistory, { orderId: order.id })
   const actions = []
-  ctx.historySection.value = { $el: {
+  ctx.historySection.value = { expand: () => actions.push(['expand']), $el: {
     scrollIntoView: options => actions.push(['scroll', options]),
     focus: options => actions.push(['focus', options]),
   } }
   await ctx.openHistory()
   assert.deepEqual(ctx.historyExpanded.value, ['history'])
-  assert.deepEqual(actions, [['scroll', { block: 'start', behavior: 'auto' }], ['focus', { preventScroll: true }]])
+  assert.deepEqual(actions, [['expand'], ['scroll', { block: 'start', behavior: 'auto' }], ['focus', { preventScroll: true }]])
   assert.deepEqual(calls, [])
   ctx.historySection.value = null
   await ctx.openHistory()
@@ -690,7 +749,7 @@ test('information tab reloads after save and ignores stale responses for another
 
 test('history reload clears previous order records and ignores late old-order responses', async () => {
   let resolveBatch, resolveTodo
-  const { ctx, state } = setup(Materials, { orderId: order.id, editable: false, lines: [line] }, {
+  const { ctx, state } = setup(ProductionHistory, { orderId: order.id }, {
     getTodoBatches: () => new Promise(resolve => { resolveBatch = resolve }),
     getTodo: () => new Promise(resolve => { resolveTodo = resolve }),
   })

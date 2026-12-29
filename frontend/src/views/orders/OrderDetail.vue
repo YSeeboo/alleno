@@ -29,21 +29,35 @@
             <n-button size="small" :type="readinessFilter === 'pending' ? 'primary' : 'default'" :aria-pressed="readinessFilter === 'pending'" @click="readinessFilter = 'pending'">尚待备货 {{ pendingLineCount }}<span v-if="unknownGapCount"> · {{ unknownGapCount }} 项待核对</span></n-button>
           </div>
           <n-alert v-if="readinessFilter === 'pending' && unknownGapCount" type="warning" :bordered="false">历史待核对的尚待备货数量未知，仍保留显示，不作为已备齐隐藏。</n-alert>
-          <div class="ow-table-panel"><div class="wf-table-wrap" role="region" aria-label="商品明细，可横向滚动" tabindex="0"><n-table :bordered="false" class="wf-table ow-product-table"><thead><tr><th>商品 / 客户货号</th><th class="ow-num">单价 / 金额</th><th class="ow-num">订购数量</th><th class="ow-num">生产安排</th><th class="ow-num">已预留待发</th><th class="ow-num">已出货</th><th class="ow-num">尚待备货</th><th>操作</th></tr></thead><tbody>
-            <tr v-for="line in visibleLines" :key="line.id">
+          <n-alert v-if="handcraftProgress?.has_unassigned_legacy" type="warning" :bordered="false" class="handcraft-legacy-notice">手工回货：本单有无法定位到具体商品明细的旧关联，待核对。</n-alert>
+          <div class="ow-table-panel"><div class="wf-table-wrap" role="region" aria-label="商品明细" tabindex="0"><n-table :bordered="false" class="wf-table ow-product-table" role="table"><thead role="rowgroup"><tr role="row"><th scope="col">商品 / 客户货号</th><th scope="col" class="ow-num">单价 / 金额</th><th scope="col" class="ow-num">订购数量</th><th scope="col" class="ow-num">生产安排</th><th scope="col" class="handcraft-progress-cell">手工回货</th><th scope="col" class="ow-num">已预留待发</th><th scope="col" class="ow-num">已出货</th><th scope="col" class="ow-num">尚待备货</th><th scope="col">操作</th></tr></thead><tbody role="rowgroup">
+            <tr v-for="line in visibleLines" :key="line.id" role="row">
               <td><ProductCell :line="line" interactive @inspect="selectedProduct = $event" /><small v-if="line.remarks" class="wf-subtext ow-line-remarks">{{ line.remarks }}</small></td>
-              <td class="ow-num">¥{{ fmtPrice(Number(line.unit_price)) }}<small class="wf-subtext">小计 ¥{{ fmtMoney(line.quantity * Number(line.unit_price)) }}</small></td>
-              <td class="ow-num"><strong>{{ line.quantity }}</strong> <small class="wf-muted">{{ line.unit }}</small></td>
-              <td class="ow-num"><n-button text type="primary" size="small" :disabled="busy" @click="openProduction">{{ line.planned }}</n-button><small class="wf-subtext">计划，不代表库存</small></td>
-              <td class="ow-num">{{ data.managed ? line.reserved : '待核对' }}<small class="wf-subtext">公共可用 {{ line.public_available }} {{ line.unit }}</small><div v-if="data.editable" class="wf-actions ow-reservation-actions"><n-button text type="primary" size="small" :disabled="busy" @click="editReservation(line, false)">预留库存</n-button><n-button v-if="Number(line.reserved)" text size="small" :disabled="busy" @click="editReservation(line, true)">取消预留</n-button></div></td>
-              <td class="ow-num"><strong :class="{ 'wf-green': data.managed }">{{ line.shipped ?? '未核实' }}</strong><progress v-if="data.managed" class="ow-progress" :value="Number(line.shipped)" :max="line.quantity" :aria-label="`${line.customer_code || line.product_name} 实发进度`" /><small class="wf-subtext">{{ data.managed ? `待发 ${line.remaining} ${line.unit || ''}` : '不自动补记' }}</small></td>
-              <td class="ow-num wf-amber">{{ line.gap ?? '—' }}</td>
+              <td class="ow-num" data-label="单价 / 金额">¥{{ fmtPrice(Number(line.unit_price)) }}<small class="wf-subtext">小计 ¥{{ fmtMoney(line.quantity * Number(line.unit_price)) }}</small></td>
+              <td class="ow-num" data-label="订购数量"><strong>{{ line.quantity }}</strong> <small class="wf-muted">{{ line.unit }}</small></td>
+              <td class="ow-num" data-label="生产安排"><n-button text type="primary" size="small" :disabled="busy" @click="openProduction">{{ line.planned }}</n-button></td>
+              <td class="handcraft-progress-cell" data-label="手工回货">
+                <span v-if="handcraftLoading" class="wf-muted">加载中…</span>
+                <template v-else-if="handcraftError"><span>{{ handcraftError }}</span> <n-button text size="small" type="primary" @click="loadHandcraftProgress">重试</n-button></template>
+                <n-button v-else-if="handcraftCells[line.id]" text type="primary" block class="handcraft-progress-button" aria-haspopup="dialog" @click="selectedHandcraftLine = line">
+                  <strong>{{ handcraftCells[line.id].headline }}</strong>
+                  <span v-if="handcraftCells[line.id].bar" class="handcraft-progress-bar" aria-hidden="true">
+                    <span class="handcraft-received" :style="{ width: handcraftCells[line.id].bar.received }" />
+                    <span class="handcraft-loss" :style="{ width: handcraftCells[line.id].bar.loss }" />
+                  </span>
+                  <small v-if="handcraftCells[line.id].note" :class="handcraftCells[line.id].bar ? 'wf-muted' : 'wf-amber'">{{ handcraftCells[line.id].note }}</small>
+                </n-button>
+                <span v-else class="wf-muted handcraft-progress-empty">未关联手工</span>
+              </td>
+              <td class="ow-num" data-label="已预留待发">{{ data.managed ? line.reserved : '待核对' }}<small class="wf-subtext">公共可用 {{ line.public_available }} {{ line.unit }}</small><div v-if="data.editable" class="wf-actions ow-reservation-actions"><n-button text type="primary" size="small" :disabled="busy" @click="editReservation(line, false)">预留库存</n-button><n-button v-if="Number(line.reserved)" text size="small" :disabled="busy" @click="editReservation(line, true)">取消预留</n-button></div></td>
+              <td class="ow-num" data-label="已出货"><strong :class="{ 'wf-green': data.managed }">{{ line.shipped ?? '未核实' }}</strong><progress v-if="data.managed" class="ow-progress" :value="Number(line.shipped)" :max="line.quantity" :aria-label="`${line.customer_code || line.product_name} 实发进度`" /><small class="wf-subtext">{{ data.managed ? `待发 ${line.remaining} ${line.unit || ''}` : '不自动补记' }}</small></td>
+              <td class="ow-num wf-amber" data-label="尚待备货">{{ line.gap ?? '—' }}</td>
               <td><div v-if="canEdit" class="wf-actions ow-row-actions"><n-button text type="primary" size="small" :disabled="busy" @click="openLineEditor(line)">编辑</n-button><n-popconfirm :disabled="busy || !canDeleteLine" @positive-click="removeLine(line)"><template #trigger><n-button text type="error" size="small" :loading="deletingLineId === line.id" :disabled="busy || !canDeleteLine" :title="!canDeleteLine ? '订单至少保留一条商品明细' : undefined">删除</n-button></template>仅无业务关联的明细可删除，确定删除 {{ line.customer_code || line.product_name }}？</n-popconfirm></div></td>
             </tr>
-            <tr v-if="!visibleLines.length"><td colspan="8" class="wf-muted">没有尚待备货的商品；切换「全部」可查看全部明细。</td></tr>
+            <tr v-if="!visibleLines.length" role="row"><td colspan="9" class="wf-muted">没有尚待备货的商品；切换「全部」可查看全部明细。</td></tr>
           </tbody></n-table></div>
           <div class="ow-table-total"><span>商品金额<strong>¥{{ fmtMoney(Number(order?.total_amount || 0)) }}</strong></span><span>包装费<strong>¥{{ fmtMoney(Number(order?.packaging_cost || 0)) }}</strong></span><span>合计<strong>¥{{ fmtMoney(orderTotal) }}</strong></span></div></div>
-          <template #footer>尚待备货 = 订购 − 已出货 − 待发预留；生产计划不与现货相加。现货可直接出货，无需关联生产或 BOM；每条明细足量出货后订单才会完成。表格可横向滚动。</template>
+          <template #footer>尚待备货 = 订购 − 已出货 − 待发预留；生产计划不与现货相加。现货可直接出货，无需关联生产或 BOM；每条明细足量出货后订单才会完成。</template>
         </OrderSection>
         <div class="ow-bottom-grid">
           <OrderSection title="出货记录" :count="shipments.length"><template #header-extra><n-button v-if="data.editable" text type="primary" size="small" :disabled="busy" @click="router.push({ path: '/shipments/create', query: { order_id: orderId } })">新建出货单</n-button><n-button text size="small" :disabled="busy" @click="router.push('/shipments')">查看全部</n-button></template><div class="ow-panel"><ShipmentTable :shipments="shipments" compact /></div><template #footer>只展示实际单据，不把加工回收当成客户出货。</template></OrderSection>
@@ -51,9 +65,16 @@
         </div>
       </template>
     </n-spin>
+    <OrderHandcraftProgressDetails v-if="selectedHandcraftLine"
+      :line="selectedHandcraftLine" :progress="handcraftProgress.lines[selectedHandcraftLine.id]"
+      @close="selectedHandcraftLine = null" />
     <n-modal v-model:show="showMaterials" preset="card" title="物料工具" class="order-workspace" style="width:min(1100px,calc(100vw - 24px))"><OrderMaterials v-if="data && showMaterials" :order-id="orderId" :lines="data.lines" :editable="canEdit" /></n-modal>
     <n-modal :show="!!selectedProduct" preset="card" title="商品详情" class="order-workspace" style="width:min(660px,calc(100vw - 24px))" @update:show="value => { if (!value) selectedProduct = null }">
-      <template v-if="selectedProduct"><ProductCell :line="selectedProduct" /><div class="ow-product-metrics"><div><span>订购数量</span><strong>{{ selectedProduct.quantity }} {{ selectedProduct.unit }}</strong></div><div><span>已预留待发</span><strong>{{ data.managed ? selectedProduct.reserved : '未核实' }}</strong></div><div><span>已实际出货</span><strong>{{ selectedProduct.shipped ?? '未核实' }}</strong></div></div><p>单价 ¥{{ fmtPrice(Number(selectedProduct.unit_price)) }} · 小计 ¥{{ fmtMoney(selectedProduct.quantity * Number(selectedProduct.unit_price)) }}</p><p v-if="selectedProduct.remarks" class="ow-prewrap">{{ selectedProduct.remarks }}</p><p class="ow-table-note">本行生产计划 {{ selectedProduct.planned }} {{ selectedProduct.unit }}，不代表已经入库或预留。</p><div class="wf-dialog-footer"><n-button @click="openProduction">查看生产安排</n-button><n-button v-if="canEdit" type="primary" :disabled="busy" @click="openLineEditor(selectedProduct)">编辑商品明细</n-button></div></template>
+      <template v-if="selectedProduct">
+        <ProductCell :line="selectedProduct" />
+        <img v-if="selectedProduct.image" class="ow-product-preview" :src="selectedProduct.image" :alt="selectedProduct.product_name">
+        <div class="ow-product-metrics"><div><span>订购数量</span><strong>{{ selectedProduct.quantity }} {{ selectedProduct.unit }}</strong></div><div><span>已预留待发</span><strong>{{ data.managed ? selectedProduct.reserved : '未核实' }}</strong></div><div><span>已实际出货</span><strong>{{ selectedProduct.shipped ?? '未核实' }}</strong></div></div><p>单价 ¥{{ fmtPrice(Number(selectedProduct.unit_price)) }} · 小计 ¥{{ fmtMoney(selectedProduct.quantity * Number(selectedProduct.unit_price)) }}</p><p v-if="selectedProduct.remarks" class="ow-prewrap">{{ selectedProduct.remarks }}</p><p class="ow-table-note">本行生产计划 {{ selectedProduct.planned }} {{ selectedProduct.unit }}，不代表已经入库或预留。</p><div class="wf-dialog-footer"><n-button @click="openProduction">查看生产安排</n-button><n-button v-if="canEdit" type="primary" :disabled="busy" @click="openLineEditor(selectedProduct)">编辑商品明细</n-button></div>
+      </template>
     </n-modal>
     <ReservationDialog v-model:show="showReservation" :order-id="orderId" :line="selectedLine" :release="release" @saved="load" @busy="reservationBusy = $event" />
     <OrderLineEditor v-if="showLineEditor" :order-id="orderId" :line="selectedEdit" :can-delete="canDeleteLine" :allowed="canEdit" :refresh="load" @close="showLineEditor = false" @saved="showLineEditor = false; load()" @busy="lineBusy = $event" />
@@ -108,8 +129,10 @@ import ReservationDialog from '@/components/fulfillment/ReservationDialog.vue'
 import ShipmentTable from '@/components/fulfillment/ShipmentTable.vue'
 import { getFulfillment, activateFulfillment, listShipments } from '@/api/fulfillment'
 import OrderCosts from '@/components/fulfillment/OrderCosts.vue'
+import OrderHandcraftProgressDetails from '@/components/fulfillment/OrderHandcraftProgressDetails.vue'
 import OrderLineEditor from '@/components/fulfillment/OrderLineEditor.vue'
-import { getOrder, batchFillCustomerCode, deleteOrderItem } from '@/api/orders'
+import { getOrder, getOrderHandcraftProgress, batchFillCustomerCode, deleteOrderItem } from '@/api/orders'
+import { outputQuantity } from '@/utils/handcraftOutput'
 import { fmtMoney, fmtPrice } from '@/utils/ui'
 import { filterOrderLines, needsPreparation, unknownGap } from '@/utils/orderReadinessFilter'
 const route = useRoute(), message = useMessage()
@@ -132,6 +155,48 @@ const readinessFilter = ref('all')
 const visibleLines = computed(() => filterOrderLines(data.value?.lines || [], readinessFilter.value))
 const pendingLineCount = computed(() => (data.value?.lines || []).filter(needsPreparation).length)
 const unknownGapCount = computed(() => (data.value?.lines || []).filter(unknownGap).length)
+const handcraftProgress = ref(null), handcraftLoading = ref(false), handcraftError = ref('')
+const selectedHandcraftLine = ref(null)
+const handcraftCells = computed(() => Object.fromEntries(
+  Object.entries(handcraftProgress.value?.lines || {}).filter(([, row]) => row.sources.length)
+    .map(([id, row]) => [id, describeHandcraftProgress(row)]),
+))
+
+function describeHandcraftProgress(row) {
+  const received = Number(row.verified_received_qty), loss = Number(row.verified_loss_qty)
+  const pending = Number(row.verified_pending_qty), planned = Number(row.allocated_qty)
+  const unit = row.unit ? ` ${row.unit}` : ''
+  const waiting = row.waiting_suppliers.join('、')
+  const pendingText = `待回 ${outputQuantity(pending)}${unit}${waiting ? ` · ${waiting}` : ''}`
+  const checked = Number(row.verified_allocated_qty)
+  if (checked !== planned) {
+    const [source] = row.sources
+    const needsReview = row.sources.some(source => !['verified', 'shared'].includes(source.attribution))
+    if (checked) {
+      return {
+        headline: `已核实实收 ${outputQuantity(received)}${unit} · 另有回货待确认`,
+        note: [pending && `已核实来源${pendingText}`, needsReview && '部分来源待核对'].filter(Boolean).join(' · '),
+      }
+    }
+    if (row.sources.length === 1 && source.attribution === 'shared') {
+      return {
+        headline: `整批已回 ${outputQuantity(source.received_qty)} / ${outputQuantity(source.planned_qty)}${unit}`,
+        note: `本行安排 ${outputQuantity(planned)}${unit} · 本单回货待确认`,
+      }
+    }
+    return { headline: needsReview ? '手工回货待核对' : '本单回货待确认', note: '查看各产出明细' }
+  }
+  // Excess receipts on one output must not fill the pending segment of another.
+  const barLoss = row.sources.reduce((total, source) => total + Math.min(Number(source.loss_qty), source.planned_qty), 0)
+  const receivedPercent = 100 * Math.max(0, planned - pending - barLoss) / planned
+  const lossPercent = 100 * barLoss / planned
+  const status = pending ? '实收' : loss ? '已结清 · 实收' : '已回齐'
+  return {
+    headline: `${status} ${outputQuantity(received)} / ${outputQuantity(planned)}${unit}`,
+    note: loss ? `确认损耗 ${outputQuantity(loss)}${unit} · ${pendingText}` : pendingText,
+    bar: { received: `${receivedPercent}%`, loss: `${lossPercent}%` },
+  }
+}
 watch(orderId, () => { readinessFilter.value = 'all' })
 function openLineEditor(line = null) {
   if (!canEdit.value || busy.value) return
@@ -154,9 +219,28 @@ async function removeLine(line) {
 onBeforeRouteLeave(() => !busy.value)
 onBeforeRouteUpdate(() => !busy.value)
 let requestId = 0
+let handcraftRequestId = 0
+async function loadHandcraftProgress() {
+  const id = orderId.value
+  const request = ++handcraftRequestId
+  const isCurrent = () => request === handcraftRequestId && id === orderId.value
+  selectedHandcraftLine.value = null
+  handcraftProgress.value = null
+  handcraftLoading.value = true
+  handcraftError.value = ''
+  try {
+    const { data: progress } = await getOrderHandcraftProgress(id)
+    if (isCurrent()) handcraftProgress.value = progress
+  } catch (_) {
+    if (isCurrent()) handcraftError.value = '回货加载失败'
+  } finally {
+    if (isCurrent()) handcraftLoading.value = false
+  }
+}
 async function load() {
   const request = ++requestId
   loading.value = true; error.value = ''
+  void loadHandcraftProgress()
   try {
     const [summary, info, records] = await Promise.all([getFulfillment(orderId.value), getOrder(orderId.value), listShipments(orderId.value)])
     if (request !== requestId) return
@@ -189,6 +273,58 @@ watch(orderId, () => { data.value = null; order.value = null; batchIds.value = [
 
 <style scoped>
 .readiness-filter { padding: 12px 20px; }
+.ow-product-preview {
+  display: block;
+  max-width: 100%;
+  max-height: min(420px, 50dvh);
+  margin: 16px auto 0;
+}
+.handcraft-legacy-notice { margin-bottom: 12px; }
+.order-workspace .ow-product-table { min-width: 1280px; }
+.order-workspace .ow-product-table th.handcraft-progress-cell,
+.order-workspace .ow-product-table td.handcraft-progress-cell {
+  min-width: 172px;
+  background: #F4F9F6;
+  white-space: normal;
+}
+.order-workspace .ow-product-table th.handcraft-progress-cell { text-align: center; }
+.handcraft-progress-empty { display: block; text-align: center; }
+.order-workspace .ow-product-table .handcraft-progress-button {
+  padding: 4px 18px 4px 0;
+  border-radius: 4px;
+  font-size: inherit;
+  text-align: left;
+}
+.handcraft-progress-button :deep(.n-button__content) {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.handcraft-progress-button::after { content: '›'; position: absolute; right: 4px; top: 1px; font-size: 16px; }
+.handcraft-progress-button:hover { background: #E6F2EC; }
+.handcraft-progress-button:focus-visible { outline: 2px solid #1E7A5A; }
+.handcraft-progress-bar { display: flex; height: 5px; border-radius: 5px; overflow: hidden; background: #DFE5E2; }
+.handcraft-received { background: #4B9E7C; }
+.handcraft-loss { background: #C58625; }
+.handcraft-progress-button small { font-size: 11px; }
+@media (max-width: 768px) {
+  .order-workspace .ow-product-table { display: block; width: 100%; min-width: 0; white-space: normal; }
+  .ow-product-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ow-product-table tbody { display: block; }
+  .ow-product-table tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; padding: 10px; }
+  .ow-product-table tbody tr + tr { border-top: 1px solid #ECEDEF; }
+  .order-workspace .ow-product-table td { padding: 5px; border: 0; text-align: left; overflow-wrap: anywhere; }
+  .order-workspace .ow-product-table td:first-child { grid-column: 1 / -1; width: auto; position: static; }
+  .order-workspace .ow-product-table td.handcraft-progress-cell { grid-column: 1 / -1; min-width: 0; padding: 7px 9px; border-radius: 6px; }
+  .ow-product-table td[data-label]::before { content: attr(data-label); display: block; color: #6B7280; font-size: 10px; }
+  .ow-product-table td.handcraft-progress-cell::before { text-align: center; }
+  .ow-product-table td:last-child { grid-column: 1 / -1; }
+  .ow-product-table td:last-child:empty { display: none; }
+  .ow-product-table .ow-reservation-actions { justify-content: flex-start; }
+  .ow-product-table .ow-progress { margin-left: 0; max-width: 100%; }
+}
 /* NModal teleports its card without this component's scoped attribute. */
 :global(.customer-code-dialog) { max-height: calc(100dvh - 32px); }
 :global(.customer-code-dialog .n-card-header) { padding-bottom: 8px; }

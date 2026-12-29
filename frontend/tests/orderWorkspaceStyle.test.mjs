@@ -67,7 +67,8 @@ test('production section header actions match the add-product secondary primary 
   const detail = source('views/orders/OrderDetail.vue')
   assert.match(detail, /<n-button[^>]*size="small" type="primary" secondary[^>]*>＋ 添加商品<\/n-button>/)
   const production = source('views/orders/OrderProduction.vue')
-  assert.match(production, /<n-button v-if="data.editable" size="small" type="primary" secondary :disabled="loading \|\| saving" @click="openLinker">订单关联<\/n-button>/)
+  assert.match(production, /<n-button size="small" type="primary" secondary [^>]+@click="openLinker">关联已有手工单<\/n-button>/)
+  assert.match(production, /<n-button size="small" type="primary" secondary [^>]+@click="openPlatingPicker">关联已有电镀单<\/n-button>/)
   assert.match(production, /<OrderMaterials[^>]* accent-actions \/>/)
   const materials = source('components/fulfillment/OrderMaterials.vue')
   const actions = materials.match(/<template #header-extra>(.*?)<\/template>/s)[1]

@@ -45,6 +45,42 @@ export const associatedSources = (sources, type, orderId) => sources.filter(sour
   source.source_type === type && (type !== 'handcraft' || ownQuantity(source, orderId) > 0 ||
     (source.linked_order_ids || []).includes(orderId) || source.legacy_conversions?.some(row => row.order_id === orderId)))
 
+export function productionTrackingGroups(sources, orderId) {
+  const groups = new Map()
+  for (const source of sources) {
+    const shares = (source.allocations || []).filter(row => row.order_id === orderId && Number(row.quantity) > 0)
+    const linked = source.linked_order_ids?.includes(orderId)
+    const converted = source.legacy_conversions?.some(row => row.order_id === orderId)
+    if (!shares.length && !linked && !converted) continue
+
+    const target = `${source.source_type}:${source.production_order_id}`
+    if (!groups.has(target)) groups.set(target, { key: target, order: source, outputs: [] })
+    const notices = shares.length || linked ? receiptCheckNotices(source, orderId) : []
+    const warnings = notices.filter(item => item.warning).map(item => item.text)
+    if (linked || (shares.length && source.legacy_claim)) warnings.push('归属待核对 · 存在旧关联记录')
+    if ((shares.length || linked) && source.unit_mismatch) warnings.push('单位不一致，不自动换算')
+    const purposes = shares.map(row => row.material_part_id ? '配件备料' : '商品制作')
+    if (!purposes.length && source.product_type === 'jewelry') purposes.push('商品制作')
+
+    groups.get(target).outputs.push({
+      source, warnings,
+      note: linked ? '旧关联 · 未核算份额' : converted ? '旧关联已转换 · 当前无份额' : '',
+      planned: shares.length ? orderShareRows(shares)[0].quantity : null,
+      purposes: [...new Set(purposes)],
+      receiptNote: source.receipt_check?.pending_receipt != null && Number(source.receipt_check.pending_receipt) === 0
+        ? notices.find(item => !item.warning)?.text : '',
+    })
+  }
+  return [...groups.values()].sort((a, b) => b.order.production_order_id.localeCompare(a.order.production_order_id, 'en', { numeric: true }))
+}
+
+export function platingTargetMismatch(lines, source) {
+  if (!source.product_id || matchingLines(lines, source).length) return ''
+  const requiredPartIds = [...new Set(lines.filter(row => row.product_type === 'part').map(row => row.product_id))]
+  const expected = requiredPartIds.length ? `本单需要 ${requiredPartIds.join('、')}` : '本单没有对应的配件需求'
+  return `目标配件编号不符：${source.product_id}；${expected}`
+}
+
 export const handcraftLinkSources = sources => sources.filter(source =>
   source.source_type === 'handcraft' && !source.archived && ['pending', 'processing'].includes(source.status))
 

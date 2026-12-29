@@ -21,19 +21,7 @@
         </n-collapse-item></n-collapse>
     </n-spin>
   </OrderSection>
-  <OrderSection v-if="historyError || batches.length || todos.length || historyExpanded.length" title="已有批次与生产关联记录" ref="historySection" tabindex="-1"><template #summary><span v-if="historyError" class="wf-amber">历史加载失败</span><span v-else-if="batches.some(b => b.missing_source)" class="wf-amber">原加工单缺失，待核对</span></template><n-collapse v-model:expanded-names="historyExpanded"><n-collapse-item title="查看原始记录（不计生产份额）" name="history">
-    <n-alert v-if="historyError" type="error">{{ historyError }} <n-button text @click="loadHistory">重新加载记录</n-button></n-alert>
-    <p class="wf-section-description">按原始记录保留，不推算为本单当前明细的生产份额，不自动预留或补记出货。后续新增制作统一使用上方逐明细安排。</p>
-    <n-collapse>
-      <n-collapse-item v-for="batch in batches" :key="batch.id" :name="batch.id" :title="`批次 #${batch.id} · ${batch.created_at?.slice(0,10) || ''} · ${batch.supplier_name || '尚未关联商家'}`">
-        <n-alert v-if="batch.missing_source" type="warning" class="wf-notice">原加工单已不存在，保留原关联编号供核对，不自动清除或重新分配。</n-alert>
-        <div class="wf-actions" style="margin-bottom:12px"><n-button size="small" @click="exportBatch(batch)">导出批次 PDF</n-button><router-link v-if="batch.handcraft_order_id" :to="{ path: `/handcraft/${batch.handcraft_order_id}`, query: { from_order: orderId } }">{{ batch.handcraft_order_id }} → 查看原加工单</router-link></div>
-        <p v-for="j in batch.jewelries" :key="j.jewelry_id">{{ j.jewelry_id }} · {{ j.jewelry_name }} × {{ j.quantity }}</p>
-        <div class="wf-table-wrap"><n-data-table :columns="historyColumns" :data="batch.items" :bordered="false" /></div>
-      </n-collapse-item>
-    </n-collapse>
-    <div v-if="unbatched.length" class="wf-table-wrap" style="margin-top:16px"><n-data-table :columns="historyColumns" :data="unbatched" :bordered="false" /></div>
-  </n-collapse-item></n-collapse></OrderSection>
+  <OrderProductionHistory v-if="!hideHistory" :order-id="orderId" />
   <n-modal v-model:show="showCutting" preset="card" title="裁剪统计（原备料口径）" style="width:min(850px,calc(100vw - 24px))">
     <p class="wf-section-description">裁剪备料参考，不是实际发料凭据或客户出货数量。</p><n-button size="small" :loading="exporting" @click="exportCutting">导出裁剪 PDF</n-button>
     <n-spin :show="cuttingLoading"><n-alert v-if="cuttingError" type="error">{{ cuttingError }}</n-alert><div v-else class="wf-table-wrap"><n-data-table :columns="cuttingColumns" :data="cutting" :bordered="false" /></div></n-spin>
@@ -41,34 +29,22 @@
   <PickingSimulationModal v-model:show="showPicking" :order-id="orderId" :readonly="!editable" />
 </template>
 <script setup>
-import { computed, h, nextTick, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, h, ref, watch } from 'vue'
 import { NAlert, NButton, NCollapse, NCollapseItem, NDataTable, NEmpty, NModal, NSpin, useMessage } from 'naive-ui'
 import OrderSection from '@/components/fulfillment/OrderSection.vue'
+import OrderProductionHistory from '@/components/fulfillment/OrderProductionHistory.vue'
 import PickingSimulationModal from '@/components/picking/PickingSimulationModal.vue'
-import { getPartsSummary, getTodo, getTodoBatches, getCuttingStats, downloadCuttingStatsPdf, downloadBatchPdf } from '@/api/orders'
+import { getPartsSummary, getCuttingStats, downloadCuttingStatsPdf } from '@/api/orders'
 import { getBom } from '@/api/bom'
 import { getPartBom, listParts } from '@/api/parts'
 import { renderNamedImage } from '@/utils/ui'
 import { groupMaterialRows } from '@/utils/orderMaterialGroups'
-const props = defineProps({ orderId: { type: String, required: true }, lines: { type: Array, required: true }, materials: Array, editable: Boolean, accentActions: Boolean })
+const props = defineProps({ orderId: { type: String, required: true }, lines: { type: Array, required: true }, materials: Array, editable: Boolean, accentActions: Boolean, hideHistory: Boolean })
 const message = useMessage(), loading = ref(false), error = ref(''), estimates = ref([]), boms = ref({}), parts = ref({})
 const estimateError = ref(''), estimateLoading = ref(false)
-const batches = ref([]), todos = ref([]), historyError = ref('')
-const historyExpanded = ref([]), historySection = ref(null)
-async function openHistory() {
-  historyExpanded.value = ['history']
-  await nextTick()
-  historySection.value?.expand?.()
-  await nextTick()
-  historySection.value?.$el?.scrollIntoView({ block:'start', behavior:'auto' })
-  historySection.value?.$el?.focus({ preventScroll:true })
-}
-defineExpose({ openHistory })
 const showPicking = ref(false), showCutting = ref(false), cuttingLoading = ref(false), cuttingError = ref(''), cutting = ref([]), exporting = ref(false)
 const expandedBomRows = ref([]), childBoms = ref({})
 const mergeSameMaterials = ref(false), expandedMaterialGroups = ref([])
-const unbatched = computed(() => todos.value.filter(t => !batches.value.some(b => b.items.some(i => i.id === t.id))))
 const bomRows = computed(() => props.lines.filter(l => l.product_type === 'jewelry').flatMap(line => {
   if (props.materials) {
     const demands = props.materials.filter(row => row.order_item_id === line.id)
@@ -142,7 +118,6 @@ const materialGroupColumns = [
 const estimateColumns = [ { title:'配件', key:'part_id', render:partCell }, { title:'原估算需求', key:'total_qty' }, { title:'整库账面量', key:'current_stock' }, { title:'原他单需求估计', key:'reserved_qty' }, { title:'原估算缺口', key:'remaining_qty' },
   { type:'expand', renderExpand:r => h('div', { style:'padding:12px' }, (r.source_jewelries || []).map(s => h('p', s.source_type === 'direct' ? `客户直购 × ${s.order_qty} = ${s.subtotal}` : `${s.jewelry_id} · ${s.jewelry_name}：${s.qty_per_unit} × ${s.order_qty} = ${s.subtotal}`))) },
 ]
-const historyColumns = [ { title:'配件', key:'part_id', render:partCell }, { title:'原清单数量', key:'required_qty' }, { title:'原生产关联', key:'linked_production', render:r => h('div', { class:'wf-actions' }, (r.linked_production || []).map(p => h(RouterLink, { to:{ path:`/${{ plating:'plating', purchase:'purchase-orders', handcraft:'handcraft' }[p.type]}/${p.order_id}`, query:{ from_order:props.orderId } } }, () => `${p.order_id} · ${p.status || ''}`))) } ]
 const cuttingColumns = [ { title:'配件编号', key:'part_id' }, { title:'配件', key:'part_name' }, { title:'裁剪长度（cm）', key:'cut_length_cm' }, { title:'裁剪数量', key:'qty' }, { title:'总长度（m）', key:'total', render:r => Math.ceil((r.cut_length_cm * r.qty / 100) * 10 - 1e-8) / 10 } ]
 const childColumns = [ { title:'子配件', key:'child_part_name' }, { title:'编号', key:'child_part_id' }, { title:'单件用量', key:'qty_per_unit' }, { title:'单位', key:'child_part_unit' } ]
 function renderChildBom(row) {
@@ -154,7 +129,7 @@ function renderChildBom(row) {
 function expandBomRows(keys) {
   for (const row of bomRows.value) if (keys.includes(row.key) && isComposite(row) && !childBoms.value[row.part_id]) openChildren(row.part_id)
 }
-let request = 0, estimateRequest = 0, historyRequest = 0, childRequest = 0, cuttingRequest = 0
+let request = 0, estimateRequest = 0, childRequest = 0, cuttingRequest = 0
 async function load() {
   const id = ++request; loading.value = true; error.value = ''
   boms.value = {}; parts.value = {}
@@ -172,12 +147,6 @@ async function loadEstimates() {
   catch (_) { if (id === estimateRequest) estimateError.value = '原备料估算加载失败，不影响当前生产需求与已安排量' }
   finally { if (id === estimateRequest) estimateLoading.value = false }
 }
-async function loadHistory() {
-  const id = ++historyRequest; historyError.value = ''
-  batches.value = []; todos.value = []
-  try { const [b, t] = await Promise.all([getTodoBatches(props.orderId), getTodo(props.orderId)]); if (id === historyRequest) { batches.value = b.data.batches || []; todos.value = t.data || [] } }
-  catch (_) { if (id === historyRequest) historyError.value = '已有批次记录加载失败' }
-}
 async function openChildren(partId) {
   if (childBoms.value[partId]?.loading) return
   const generation = childRequest, state = { loading:true, error:'', rows:[] }
@@ -193,10 +162,9 @@ async function openCutting() {
   finally { if (id === cuttingRequest) cuttingLoading.value = false }
 }
 function download(response, filename) { const url = URL.createObjectURL(response.data), link = document.createElement('a'); link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url) }
-async function exportBatch(batch) { try { download(await downloadBatchPdf(props.orderId, batch.id), `配件清单_${props.orderId}_批次${batch.id}.pdf`) } catch (_) { message.error('批次 PDF 导出失败') } }
 async function exportCutting() { if (exporting.value) return; exporting.value = true; try { download(await downloadCuttingStatsPdf(props.orderId), `裁剪统计_${props.orderId}.pdf`) } catch (_) { message.error('裁剪 PDF 导出失败') } finally { exporting.value = false } }
 let materialOrderId = props.orderId
-watch(() => [props.orderId, props.lines, props.materials], () => { if (materialOrderId !== props.orderId) { mergeSameMaterials.value = false; materialOrderId = props.orderId } ++childRequest; ++cuttingRequest; expandedBomRows.value = []; expandedMaterialGroups.value = []; childBoms.value = {}; showPicking.value = false; showCutting.value = false; load(); loadEstimates(); loadHistory() }, { immediate:true })
+watch(() => [props.orderId, props.lines, props.materials], () => { if (materialOrderId !== props.orderId) { mergeSameMaterials.value = false; materialOrderId = props.orderId } ++childRequest; ++cuttingRequest; expandedBomRows.value = []; expandedMaterialGroups.value = []; childBoms.value = {}; showPicking.value = false; showCutting.value = false; load(); loadEstimates() }, { immediate:true })
 </script>
 <style scoped>
 :deep(.ow-section-title) { flex-wrap:wrap; min-width:0; }
